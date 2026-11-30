@@ -399,10 +399,6 @@ export default function OrderDetailPage() {
             {detail.paymentTrace?.length > 0 && !isEsimOrder(detail) && (
               <div className="rounded-lg border border-sky-100 bg-sky-50/60 p-4 text-sm">
                 <h3 className="font-semibold text-sky-950">Đối soát thanh toán (MMS)</h3>
-                <p className="mt-1 text-xs text-sky-800">
-                  Tra MegaPay MMS → Transaction history: khớp <strong>Merchant trx Id</strong> với mã PAY bên
-                  dưới + số tiền + trạng thái Approval trước khi thử lại NCC (nếu nghi tiền chưa về).
-                </p>
                 <dl className="mt-3 grid gap-2 md:grid-cols-2">
                   <div>
                     <dt className="text-slate-500">Order ID (CardOn)</dt>
@@ -486,14 +482,6 @@ export default function OrderDetailPage() {
                     <div className="flex justify-between gap-4">
                       <dt className="text-slate-500">Gateway fee</dt>
                       <dd>{formatVnd(detail.overview.pricing.paymentFeeAmount)}</dd>
-                    </div>
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-slate-500">Provider cost</dt>
-                      <dd>{formatVnd(detail.overview.pricing.providerCost)}</dd>
-                    </div>
-                    <div className="flex justify-between gap-4 border-t border-slate-200 pt-2 font-semibold text-emerald-700">
-                      <dt>Profit</dt>
-                      <dd>{formatVnd(detail.overview.pricing.profit)}</dd>
                     </div>
                   </dl>
                 </div>
