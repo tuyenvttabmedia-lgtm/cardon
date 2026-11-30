@@ -25,6 +25,10 @@ import {
 } from '@/lib/order-action-confirm';
 
 import { formatDateTime, formatVnd } from '@/lib/utils';
+import {
+  buildOrderDisputePacket,
+  formatFulfillmentEventMeta,
+} from '@/lib/order-dispute-packet';
 
 import { adminApi, ApiClientError } from '@/services/api-client';
 import { CopyValueRow, formatExpire } from '@/components/orders/DeliveryField';
@@ -762,8 +766,13 @@ export default function OrderDetailPage() {
 
         {detail && tab === 'journal' && (
           <Card className="space-y-6 p-4">
+            <PaymentDisputePacketPanel detail={detail} />
             <section>
               <h3 className="font-semibold">Nhật ký xử lý</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Timeline nội bộ CardOn (thanh toán → NCC → giao thẻ/email). Không thay thế mã Merchant trx Id /
+                Gateway Tx khi gửi cổng thanh toán.
+              </p>
               {(detail.fulfillmentTimeline ?? []).length === 0 ? (
                 <p className="mt-3 text-sm text-slate-500">Chưa có sự kiện giao hàng</p>
               ) : (
@@ -772,9 +781,8 @@ export default function OrderDetailPage() {
                     <div key={event.id} className="flex gap-3 border-l-2 border-admin-200 pl-4">
                       <div>
                         <p className="text-sm font-semibold">{event.message}</p>
-                        <p className="text-xs text-slate-500">
-                          {translateStatus(event.eventType)} · <span className="font-mono">{event.eventType}</span> ·{' '}
-                          {formatDateTime(event.createdAt)}
+                        <p className="font-mono text-xs text-slate-500">
+                          {formatFulfillmentEventMeta(event.eventType, event.createdAt)}
                         </p>
                       </div>
                     </div>
@@ -843,6 +851,73 @@ export default function OrderDetailPage() {
         ) : null}
       </Dialog>
     </RequirePermission>
+  );
+}
+
+function PaymentDisputePacketPanel({ detail }: { detail: AdminOrderDetail }) {
+  const [copied, setCopied] = useState(false);
+  const payment = (detail.paymentTrace?.[0] ?? null) as Record<string, unknown> | null;
+  const paid =
+    (detail.paymentTrace as Array<Record<string, unknown>>).find((row) => {
+      const status = String(row.status ?? '').toUpperCase();
+      return status === 'SUCCESS' || status === 'PAID' || Boolean(row.paidAt);
+    }) ?? payment;
+  const packet = buildOrderDisputePacket(detail);
+
+  async function copyPacket() {
+    try {
+      await navigator.clipboard.writeText(packet);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <section className="rounded-lg border border-amber-200 bg-amber-50/70 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-semibold text-amber-950">Hồ sơ gửi cổng thanh toán (khiếu nại)</h3>
+          <p className="mt-1 text-xs text-amber-900/80">
+            Dùng các mã dưới đây khi làm việc với MegaPay/SePay. Nhật ký timeline chỉ là bằng chứng nội bộ đã giao
+            hàng sau khi nhận tiền.
+          </p>
+        </div>
+        <Button size="sm" variant="secondary" onClick={() => void copyPacket()}>
+          {copied ? 'Đã sao chép' : 'Sao chép hồ sơ'}
+        </Button>
+      </div>
+      <dl className="mt-3 grid gap-2 text-sm md:grid-cols-2">
+        <div>
+          <dt className="text-xs text-slate-500">Mã đơn</dt>
+          <dd className="font-mono text-xs">{detail.overview.orderCode}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-500">Cổng</dt>
+          <dd className="font-mono text-xs">{String(paid?.gateway ?? '—')}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-500">Merchant trx Id ≈ paymentReference</dt>
+          <dd className="break-all font-mono text-xs">{String(paid?.paymentReference ?? '—')}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-500">Gateway Transaction Id</dt>
+          <dd className="break-all font-mono text-xs">{String(paid?.gatewayTransactionId ?? '—')}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-500">Số tiền / TT payment</dt>
+          <dd className="text-xs">
+            {paid?.amount != null ? formatVnd(String(paid.amount)) : '—'} · {String(paid?.status ?? '—')}
+            {paid?.paidAt ? ` · ${formatDateTime(String(paid.paidAt))}` : ''}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-500">Bank Transaction Id</dt>
+          <dd className="break-all font-mono text-xs">{String(paid?.bankTransactionId ?? '—')}</dd>
+        </div>
+      </dl>
+    </section>
   );
 }
 
