@@ -122,4 +122,6 @@ export const EMAIL_POLICY_DISPOSABLE_DOMAINS: readonly string[] = [
   'objectmail.com',
   'proxymail.eu',
   'rcpt.at',
+  // Observed abuse cluster (agent-register + B2C deposit-code spam, 2026-12).
+  'euploading.com',
 ];

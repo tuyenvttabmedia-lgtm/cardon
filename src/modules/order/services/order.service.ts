@@ -46,6 +46,7 @@ import {
   VN_ONLY_MARKET_NOTICE,
   type RetailMarket,
 } from '../../product/entities/retail-market';
+import { assertRetailCheckoutActor } from '../entities/retail-checkout-actor';
 
 function buildClientTrace(
   dto: CreateOrderDto,
@@ -94,6 +95,7 @@ export class OrderService {
     requestMeta?: { ip?: string | null; userAgent?: string | null; countryCode?: string | null },
     checkoutIdempotencyKey?: string,
   ) {
+    assertRetailCheckoutActor(user);
     const isGuest = !user;
     if (isGuest && !dto.guestEmail) {
       throw new BadRequestException('guestEmail is required for guest checkout');

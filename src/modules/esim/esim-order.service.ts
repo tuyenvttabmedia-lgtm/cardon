@@ -45,6 +45,7 @@ import {
 } from './esim-order-idempotency';
 import { evaluateEsimSale, esimSaleFlagsFromRuntime } from './esim-policy';
 import { buildEsimVndPriceSnapshot } from './esim-order-snapshot';
+import { assertRetailCheckoutActor } from '../order/entities/retail-checkout-actor';
 
 export type EsimCreateOptions = {
   /** Internal only. Public POST /orders must never set this. */
@@ -96,6 +97,9 @@ export class EsimOrderService {
         throw new UnauthorizedException('Login required for eSIM admin test');
       }
       throw new ForbiddenException('Insufficient role');
+    }
+    if (!adminTest) {
+      assertRetailCheckoutActor(user);
     }
 
     const isGuest = !user?.id;

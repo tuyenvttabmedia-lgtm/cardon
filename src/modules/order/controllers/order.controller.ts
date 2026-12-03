@@ -32,6 +32,7 @@ import { MaintenanceModule } from '../../maintenance-center/decorators/maintenan
 import { CreateOrderDto } from '../dto/create-order.dto';
 import { GuestOrderLookupDto } from '../dto/guest-order-lookup.dto';
 import { RevealPinDto } from '../dto/reveal-pin.dto';
+import { assertRetailCheckoutActor } from '../entities/retail-checkout-actor';
 import { OrderDeliveryService } from '../services/order-delivery.service';
 import { OrderService } from '../services/order.service';
 
@@ -58,6 +59,10 @@ export class OrderController {
     if (!trimmedIdempotencyKey) {
       throw new BadRequestException('Idempotency-Key header is required');
     }
+
+    // Reject AGENT/staff before skipping Turnstile — otherwise non-CUSTOMER JWTs
+    // bypass guest captcha and create B2C deposit-code spam.
+    assertRetailCheckoutActor(user);
 
     const ip = req ? extractClientIp(req) : undefined;
     const isGuest = !user;
