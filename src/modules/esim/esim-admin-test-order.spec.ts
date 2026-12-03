@@ -201,7 +201,7 @@ describe('admin-only eSIM test order', () => {
         { items: [{ variantId: 'variant-1', quantity: 1 }] } as never,
         { id: 'admin-1', email: 'a@test.invalid', role: UserRole.ADMIN } as never,
       ),
-    ).rejects.toThrow('eSIM sales are disabled');
+    ).rejects.toThrow('Only customer accounts can checkout on the retail storefront');
     expect(createWithTransaction).not.toHaveBeenCalled();
 
     const catalog = new EsimPublicCatalogService(
@@ -324,14 +324,22 @@ describe('admin-only eSIM test order', () => {
     await expect(
       service.createOrder(
         { items: [{ variantId: 'esim', quantity: 1 }] },
-        { id: 'sa-1', email: 'sa@test.invalid', role: UserRole.SUPER_ADMIN } as never,
+        { id: 'cust-1', email: 'c@test.invalid', role: UserRole.CUSTOMER } as never,
       ),
     ).rejects.toThrow('eSIM sales are disabled');
     expect(esimCreate).toHaveBeenCalledWith(
       { items: [{ variantId: 'esim', quantity: 1 }] },
-      expect.objectContaining({ role: UserRole.SUPER_ADMIN }),
+      expect.objectContaining({ role: UserRole.CUSTOMER }),
       undefined,
     );
+    esimCreate.mockClear();
+    await expect(
+      service.createOrder(
+        { items: [{ variantId: 'esim', quantity: 1 }] },
+        { id: 'sa-1', email: 'sa@test.invalid', role: UserRole.SUPER_ADMIN } as never,
+      ),
+    ).rejects.toThrow('Only customer accounts can checkout on the retail storefront');
+    expect(esimCreate).not.toHaveBeenCalled();
   });
 });
 

@@ -1,4 +1,5 @@
-import { BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
 import { OrderController } from './controllers/order.controller';
 
 describe('W5 guest order protection (OrderController)', () => {
@@ -78,7 +79,7 @@ describe('W5 guest order protection (OrderController)', () => {
     await controller.createOrder(
       { items: guestDto.items } as never,
       idemKey,
-      { id: 'u1', email: 'u@gmail.com' } as never,
+      { id: 'u1', email: 'u@gmail.com', role: UserRole.CUSTOMER } as never,
       req,
     );
     expect(turnstile.verifyOrThrow).not.toHaveBeenCalled();
@@ -89,6 +90,20 @@ describe('W5 guest order protection (OrderController)', () => {
       userId: 'u1',
       email: undefined,
     });
+  });
+
+  it('authenticated AGENT is rejected before turnstile skip / create', async () => {
+    await expect(
+      controller.createOrder(
+        { items: guestDto.items } as never,
+        idemKey,
+        { id: 'a1', email: 'agent@euploading.com', role: UserRole.AGENT } as never,
+        req,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(turnstile.verifyOrThrow).not.toHaveBeenCalled();
+    expect(abuseRateLimit.consumeFailOpen).not.toHaveBeenCalled();
+    expect(orderService.createOrder).not.toHaveBeenCalled();
   });
 
   it('guest: abuse uses ip + email, not userId', async () => {

@@ -100,6 +100,10 @@ describe('email-policy helpers', () => {
       });
       expect(evaluateEmailDomain('x@guerrillamail.com').allowed).toBe(false);
       expect(evaluateEmailDomain('x@yopmail.com').allowed).toBe(false);
+      expect(evaluateEmailDomain('qa@euploading.com')).toEqual({
+        allowed: false,
+        ruleId: 'disposable',
+      });
     });
 
     it('does not allowlist-bypass RFC reserved root domain', () => {
