@@ -28,12 +28,19 @@ export class AgentApiRepository {
   findOrderByAgentRequestId(
     agentId: string,
     agentRequestId: string,
+    environment: 'SANDBOX' | 'PRODUCTION' = 'PRODUCTION',
   ): Promise<AgentOrderWithDetails | null> {
+    const sandboxFilter =
+      environment === 'SANDBOX'
+        ? { clientTrace: { path: ['sandbox'], equals: true } }
+        : { NOT: { clientTrace: { path: ['sandbox'], equals: true } } };
+
     return this.prisma.order.findFirst({
       where: {
         agentId,
         agentRequestId,
         deletedAt: null,
+        ...sandboxFilter,
       },
       include: AGENT_ORDER_INCLUDE,
     }) as Promise<AgentOrderWithDetails | null>;

@@ -527,10 +527,28 @@ describe('AgentApiBuyService', () => {
   it('queries transaction by request id', async () => {
     repository.findOrderByAgentRequestId.mockResolvedValue(completedOrder);
 
-    const result = await service.getTransaction('agent-1', 'req-buy-001');
+    const result = await service.getTransaction(ctx, 'req-buy-001');
 
+    expect(repository.findOrderByAgentRequestId).toHaveBeenCalledWith(
+      'agent-1',
+      'req-buy-001',
+      'PRODUCTION',
+    );
     expect(result.status).toBe('SUCCESS');
     expect(result.cards?.[0].card_serial).toBe('SERIAL-1');
+  });
+
+  it('sandbox credential cannot read a live order by request id', async () => {
+    const liveOrder = {
+      ...completedOrder,
+      clientTrace: {},
+    };
+    repository.findOrderByAgentRequestId.mockResolvedValue(liveOrder);
+    const sandboxCtx = Object.assign({}, ctx, { environment: 'SANDBOX' as const });
+
+    await expect(service.getTransaction(sandboxCtx, 'req-buy-001')).rejects.toThrow(
+      'Transaction not found',
+    );
   });
 });
 

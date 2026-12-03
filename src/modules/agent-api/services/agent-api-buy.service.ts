@@ -66,21 +66,24 @@ export class AgentApiBuyService {
   }
 
   async getTransaction(
-    agentId: string,
+    ctx: AgentApiContext,
     requestId: string,
   ): Promise<PartnerTransactionResponse> {
     const order = await this.repository.findOrderByAgentRequestId(
-      agentId,
+      ctx.agent.id,
       requestId,
+      ctx.environment,
     );
     if (!order) {
       throw new NotFoundException('Transaction not found');
     }
+    this.assertEnvironmentMatchesOrder(ctx, order);
 
     await this.ensureOrderSettled(order);
     const refreshed = await this.repository.findOrderByAgentRequestId(
-      agentId,
+      ctx.agent.id,
       requestId,
+      ctx.environment,
     );
     const target = refreshed ?? order;
 
@@ -102,12 +105,15 @@ export class AgentApiBuyService {
     const existing = await this.repository.findOrderByAgentRequestId(
       ctx.agent.id,
       dto.request_id,
+      ctx.environment,
     );
     if (existing) {
+      this.assertEnvironmentMatchesOrder(ctx, existing);
       await this.ensureOrderSettled(existing);
       const settled = await this.repository.findOrderByAgentRequestId(
         ctx.agent.id,
         dto.request_id,
+        ctx.environment,
       );
       const failureCode = settled
         ? await this.repository.findLatestProviderFailureCode(settled.id)
@@ -174,6 +180,7 @@ export class AgentApiBuyService {
         const duplicate = await this.repository.findOrderByAgentRequestId(
           ctx.agent.id,
           dto.request_id,
+          ctx.environment,
         );
         if (duplicate) {
           const failureCode =
@@ -193,6 +200,7 @@ export class AgentApiBuyService {
         const duplicate = await this.repository.findOrderByAgentRequestId(
           ctx.agent.id,
           dto.request_id,
+          ctx.environment,
         );
         if (duplicate) {
           const failureCode =
@@ -238,6 +246,7 @@ export class AgentApiBuyService {
       const processingOrder = await this.repository.findOrderByAgentRequestId(
         ctx.agent.id,
         dto.request_id,
+        ctx.environment,
       );
       if (!processingOrder) {
         throw error;
@@ -270,6 +279,7 @@ export class AgentApiBuyService {
     const finalOrder = await this.repository.findOrderByAgentRequestId(
       ctx.agent.id,
       dto.request_id,
+      ctx.environment,
     );
     if (!finalOrder) {
       throw new NotFoundException('Transaction not found after fulfillment');
@@ -551,5 +561,17 @@ export class AgentApiBuyService {
   private isSandboxOrder(order: AgentOrderWithDetails): boolean {
     const trace = order.clientTrace as { sandbox?: boolean } | null;
     return trace?.sandbox === true;
+  }
+
+  /** Defense in depth: never return live cards to a sandbox credential (or vice versa). */
+  private assertEnvironmentMatchesOrder(
+    ctx: AgentApiContext,
+    order: AgentOrderWithDetails,
+  ): void {
+    const orderSandbox = this.isSandboxOrder(order);
+    const credSandbox = ctx.environment === 'SANDBOX';
+    if (orderSandbox !== credSandbox) {
+      throw new NotFoundException('Transaction not found');
+    }
   }
 }

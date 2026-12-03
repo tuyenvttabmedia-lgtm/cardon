@@ -21,6 +21,7 @@ import {
   vietnamDayEndInclusive,
 } from '../../../common/utils/vietnam-time.util';
 import { ActivityEventDispatcher } from '../../activity-event/activity-event-dispatcher.service';
+import { assertAgentActiveForCommerce } from '../../agent/entities/agent-portal-access';
 import { AgentRepository } from '../../agent/repositories/agent.repository';
 import { AgentMemberContextService } from '../../agent-organization/services/agent-member-context.service';
 import { LedgerService } from '../../agent/services/ledger.service';
@@ -387,6 +388,7 @@ export class AgentFinanceService {
     this.memberContext.assertPermission(ctx, permission);
     const agent = await this.agentRepository.findById(ctx.agentId);
     if (!agent) throw new NotFoundException('Agent profile not found');
+    assertAgentActiveForCommerce(agent);
     return agent;
   }
 

@@ -50,10 +50,7 @@ export class AgentApiController {
     @Req() request: AgentApiRequest,
     @Param('request_id') requestId: string,
   ) {
-    return this.buyService.getTransaction(
-      getAgentApiContext(request).agent.id,
-      requestId,
-    );
+    return this.buyService.getTransaction(getAgentApiContext(request), requestId);
   }
 
   @Get('products')

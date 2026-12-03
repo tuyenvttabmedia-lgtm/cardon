@@ -24,6 +24,7 @@ import {
   vietnamDayEndInclusive,
 } from '../../../common/utils/vietnam-time.util';
 import { ActivityEventDispatcher } from '../../activity-event/activity-event-dispatcher.service';
+import { assertAgentActiveForCommerce } from '../../agent/entities/agent-portal-access';
 import { AgentRepository } from '../../agent/repositories/agent.repository';
 import { AgentMemberContextService } from '../../agent-organization/services/agent-member-context.service';
 import { LedgerService } from '../../agent/services/ledger.service';
@@ -305,13 +306,10 @@ export class AgentOrderOperationsService {
     const skip = query.skip ?? 0;
     const take = Math.min(query.take ?? 25, 100);
 
+    // Must scope by metadata.agentId — resource-only filters leaked other agents' logs.
     const where: Prisma.SystemActivityLogWhereInput = {
       source: SystemActivitySource.PARTNER,
-      OR: [
-        { resource: 'agent_orders' },
-        { resource: 'agent_order' },
-        { metadata: { path: ['agentId'], equals: agent.id } },
-      ],
+      metadata: { path: ['agentId'], equals: agent.id },
     };
 
     if (query.search?.trim()) {
@@ -1004,6 +1002,7 @@ export class AgentOrderOperationsService {
     this.memberContext.assertPermission(ctx, permission);
     const agent = await this.agentRepository.findById(ctx.agentId);
     if (!agent) throw new NotFoundException('Agent profile not found');
+    assertAgentActiveForCommerce(agent);
     return agent;
   }
 

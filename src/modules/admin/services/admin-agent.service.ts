@@ -1,5 +1,5 @@
 import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { AgentStatus, AuditTargetType } from '@prisma/client';
+import { AgentStatus, AuditTargetType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
 import { NotificationService } from '../../notification/services/notification.service';
 import { AgentService } from '../../agent/services/agent.service';
@@ -90,8 +90,13 @@ export class AdminAgentService {
 
   async enableApi(adminId: string, agentId: string) {
     const agent = await this.requireActiveAgent(agentId);
+    const security = {
+      ...this.readSecurityConfig(agent.securityConfig),
+    };
+    delete security.apiDisabledByAdmin;
     await this.agentRepository.updateStatus(agent.id, AgentStatus.ACTIVE, {
       apiEnabled: true,
+      securityConfig: security as Prisma.InputJsonValue,
     });
 
     await this.adminAudit.record(
@@ -106,8 +111,14 @@ export class AdminAgentService {
 
   async disableApi(adminId: string, agentId: string) {
     const agent = await this.requireAgent(agentId);
+    const security = {
+      ...this.readSecurityConfig(agent.securityConfig),
+      apiDisabledByAdmin: true,
+      apiKeyDisabledAt: new Date().toISOString(),
+    };
     await this.agentRepository.updateStatus(agent.id, agent.status, {
       apiEnabled: false,
+      securityConfig: security as Prisma.InputJsonValue,
     });
 
     await this.adminAudit.record(
@@ -147,5 +158,12 @@ export class AdminAgentService {
       throw new BadRequestException('Agent has no API credentials');
     }
     return agent;
+  }
+
+  private readSecurityConfig(value: unknown): Record<string, unknown> {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return { ...(value as Record<string, unknown>) };
+    }
+    return {};
   }
 }

@@ -528,12 +528,20 @@ describe('Phase 3B.1 Agent Money Safety Audit', () => {
       );
 
       await expect(
-        buyService.getTransaction('agent-B', 'agent-A-request'),
+        buyService.getTransaction(
+          {
+            agent: { id: 'agent-B' },
+            environment: 'PRODUCTION',
+            requestId: 'agent-A-request',
+          } as never,
+          'agent-A-request',
+        ),
       ).rejects.toThrow('Transaction not found');
 
       expect(repository.findOrderByAgentRequestId).toHaveBeenCalledWith(
         'agent-B',
         'agent-A-request',
+        'PRODUCTION',
       );
     });
   });
