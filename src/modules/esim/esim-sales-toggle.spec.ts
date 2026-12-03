@@ -130,7 +130,7 @@ describe('eSIM customer sales toggle', () => {
         { items: [{ variantId: 'variant-1', quantity: 1 }] } as never,
         { id: 'admin-1', email: 'admin@test.invalid', role: 'ADMIN' } as never,
       ),
-    ).rejects.toThrow('eSIM sales are disabled');
+    ).rejects.toThrow('Only customer accounts can checkout on the retail storefront');
     expect(transaction).not.toHaveBeenCalled();
   });
 
