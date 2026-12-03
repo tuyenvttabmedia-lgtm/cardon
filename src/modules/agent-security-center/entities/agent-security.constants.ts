@@ -20,6 +20,8 @@ export interface AgentSecurityConfig {
   apiKeyEnvironment?: AgentApiKeyEnvironment;
   apiKeyExpiresAt?: string | null;
   apiKeyDisabledAt?: string | null;
+  /** Set when Admin disables Partner API — partner cannot self-reenable until Admin clears it. */
+  apiDisabledByAdmin?: boolean;
   lastUsedIp?: string | null;
   ipWhitelist?: AgentIpWhitelistEntry[];
   webhookSecretHistory?: Array<{ at: string; by: string; action: string }>;

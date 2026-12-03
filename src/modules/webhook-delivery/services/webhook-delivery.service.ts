@@ -115,9 +115,10 @@ export class WebhookDeliveryService {
       provider: body.provider ?? null,
     };
 
+    // Persist masked payload only — plaintext PIN/serial rebuilt at send time.
     const log = await this.repository.createDelivery({
       paymentReference: reference,
-      payload: body as unknown as Prisma.InputJsonValue,
+      payload: maskDeliveryPayload(body) as Prisma.InputJsonValue,
       monitorMetadata: metadata,
     });
 
@@ -143,7 +144,12 @@ export class WebhookDeliveryService {
       return;
     }
 
-    const rawBody = JSON.stringify(log.payload);
+    const livePayload = await this.payloadService.buildPayload(meta.orderId, meta.event as never);
+    if (!livePayload) {
+      await this.markDeadLetter(log.id, meta, 'Không dựng lại được payload giao webhook');
+      return;
+    }
+    const rawBody = JSON.stringify(livePayload);
     if (Buffer.byteLength(rawBody, 'utf8') > 256 * 1024) {
       await this.markDeadLetter(log.id, meta, 'Payload vượt 256KB');
       return;
@@ -398,7 +404,8 @@ export class WebhookDeliveryService {
     return {
       ...this.mapListItem(log),
       payload: maskDeliveryPayload(log.payload),
-      rawPayload: role === 'OWNER' ? log.payload : maskDeliveryPayload(log.payload),
+      // Never return stored plaintext card secrets — DB payload is masked at write time.
+      rawPayload: maskDeliveryPayload(log.payload),
       requestUrl: meta.destinationUrl,
       requestHeaders: meta.requestHeaders ?? {},
       responseHeaders: meta.responseHeaders ?? {},

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { FulfillmentStatus, HomeServiceType, OrderChannel, ProductVariantStatus } from '@prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
 import { startOfVietnamToday } from '../../../common/utils/vietnam-time.util';
+import { assertAgentActiveForCommerce } from '../../agent/entities/agent-portal-access';
 import { AgentRepository } from '../../agent/repositories/agent.repository';
 import { AgentService } from '../../agent/services/agent.service';
 import { LedgerService } from '../../agent/services/ledger.service';
@@ -305,6 +306,7 @@ export class AgentPlatformService {
     this.memberContext.assertPermission(ctx, permission);
     const agent = await this.agentRepository.findById(ctx.agentId);
     if (!agent) throw new NotFoundException('Agent profile not found');
+    assertAgentActiveForCommerce(agent);
     return agent;
   }
 

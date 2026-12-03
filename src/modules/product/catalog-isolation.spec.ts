@@ -247,7 +247,7 @@ describe('catalog isolation', () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const service = new AgentPlatformService(
       { productVariant: { findMany } } as never,
-      { findById: jest.fn().mockResolvedValue({ id: 'agent-1' }) } as never,
+      { findById: jest.fn().mockResolvedValue({ id: 'agent-1', status: 'ACTIVE' }) } as never,
       {} as never,
       {} as never,
       {} as never,

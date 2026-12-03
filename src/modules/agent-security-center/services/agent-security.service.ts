@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../database/prisma.service';
 import { ActivityEventDispatcher } from '../../activity-event/activity-event-dispatcher.service';
 import { AuditLogService } from '../../audit-log/services/audit-log.service';
+import { assertAgentActiveForCommerce } from '../../agent/entities/agent-portal-access';
 import { AgentRepository } from '../../agent/repositories/agent.repository';
 import { AgentCredentialService } from '../../agent/services/agent-credential.service';
 import { AGENT_API_KEY_PREFIX, AGENT_SANDBOX_SEED_BALANCE } from '../../agent/entities/agent.constants';
@@ -158,6 +159,7 @@ export class AgentSecurityService {
     if (agent.status !== AgentStatus.ACTIVE) {
       throw new BadRequestException('Đại lý phải ACTIVE (KYC đã duyệt) mới tạo/xoay khóa API');
     }
+    this.assertNotAdminApiKillSwitch(agent);
 
     if (environment === 'PRODUCTION') {
       return this.rotateLiveApiKey(agent, userId);
@@ -174,12 +176,18 @@ export class AgentSecurityService {
     const config = this.parseSecurityConfig(agent.securityConfig);
     const seedBalance = hadSandbox ? agent.sandboxBalance : AGENT_SANDBOX_SEED_BALANCE;
 
+    // First sandbox issue enables API; rotate keeps self-disable; admin kill-switch wins.
+    const nextApiEnabled = config.apiDisabledByAdmin
+      ? false
+      : hadSandbox
+        ? agent.apiEnabled
+        : true;
     await this.agentRepository.saveSandboxCredentials(agent.id, {
       sandboxApiKeyHash: credentials.apiKeyHash,
       sandboxApiKeyLookup: credentials.apiKeyLookup,
       sandboxSecretKeyEncrypted: credentials.secretKeyEncrypted,
       sandboxBalance: seedBalance,
-      apiEnabled: true,
+      apiEnabled: nextApiEnabled,
     });
 
     await this.prisma.agent.update({
@@ -187,7 +195,6 @@ export class AgentSecurityService {
       data: {
         securityConfig: this.toSecurityJson({
           ...config,
-          apiKeyDisabledAt: null,
           apiKeyEnvironment: 'SANDBOX',
         }),
       },
@@ -226,11 +233,16 @@ export class AgentSecurityService {
       select: { email: true, role: true },
     });
 
+    const nextApiEnabled = config.apiDisabledByAdmin
+      ? false
+      : hadLive
+        ? agent.apiEnabled
+        : true;
     await this.agentRepository.saveApiCredentials(agent.id, {
       apiKeyHash: credentials.apiKeyHash,
       apiKeyLookup: credentials.apiKeyLookup,
       secretKeyEncrypted: credentials.secretKeyEncrypted,
-      apiEnabled: true,
+      apiEnabled: nextApiEnabled,
       liveApiEnabled: true,
     });
 
@@ -239,7 +251,6 @@ export class AgentSecurityService {
       data: {
         securityConfig: this.toSecurityJson({
           ...config,
-          apiKeyDisabledAt: null,
           apiKeyEnvironment: 'PRODUCTION',
         }),
       },
@@ -294,12 +305,20 @@ export class AgentSecurityService {
   async enableApiKey(userId: string, role: AgentPlatformRole) {
     this.assertPermission(role, 'api.manage');
     const agent = await this.requireAgent(userId);
+    this.assertNotAdminApiKillSwitch(agent);
     if (!agent.sandboxApiKeyHash && !agent.apiKeyHash) {
       throw new BadRequestException('Chưa có khóa API');
     }
+    const config = this.parseSecurityConfig(agent.securityConfig);
     await this.prisma.agent.update({
       where: { id: agent.id },
-      data: { apiEnabled: true },
+      data: {
+        apiEnabled: true,
+        securityConfig: this.toSecurityJson({
+          ...config,
+          apiKeyDisabledAt: null,
+        }),
+      },
     });
     return { ok: true, apiEnabled: true };
   }
@@ -758,7 +777,17 @@ export class AgentSecurityService {
   private async requireAgent(userId: string) {
     const agent = await this.agentRepository.findByUserId(userId);
     if (!agent) throw new NotFoundException('Agent profile not found');
+    assertAgentActiveForCommerce(agent);
     return agent;
+  }
+
+  private assertNotAdminApiKillSwitch(agent: { securityConfig: unknown }) {
+    const config = this.parseSecurityConfig(agent.securityConfig);
+    if (config.apiDisabledByAdmin) {
+      throw new ForbiddenException(
+        'Admin đã tắt Partner API — liên hệ CardOn để bật lại',
+      );
+    }
   }
 }
 
