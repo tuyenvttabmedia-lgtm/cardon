@@ -104,6 +104,10 @@ describe('email-policy helpers', () => {
         allowed: false,
         ruleId: 'disposable',
       });
+      expect(evaluateEmailDomain('qa@olipii.com')).toEqual({
+        allowed: false,
+        ruleId: 'disposable',
+      });
     });
 
     it('does not allowlist-bypass RFC reserved root domain', () => {

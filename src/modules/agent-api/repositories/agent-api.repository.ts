@@ -10,6 +10,10 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
 import { AgentOrderWithDetails } from '../entities/agent-api.mapper';
+import {
+  agentOrderClientTrace,
+  agentOrderEnvironmentWhere,
+} from '../entities/agent-order-environment.where';
 
 const AGENT_ORDER_INCLUDE = {
   financialTransaction: true,
@@ -30,17 +34,12 @@ export class AgentApiRepository {
     agentRequestId: string,
     environment: 'SANDBOX' | 'PRODUCTION' = 'PRODUCTION',
   ): Promise<AgentOrderWithDetails | null> {
-    const sandboxFilter =
-      environment === 'SANDBOX'
-        ? { clientTrace: { path: ['sandbox'], equals: true } }
-        : { NOT: { clientTrace: { path: ['sandbox'], equals: true } } };
-
     return this.prisma.order.findFirst({
       where: {
         agentId,
         agentRequestId,
         deletedAt: null,
-        ...sandboxFilter,
+        ...agentOrderEnvironmentWhere(environment),
       },
       include: AGENT_ORDER_INCLUDE,
     }) as Promise<AgentOrderWithDetails | null>;
@@ -112,7 +111,7 @@ export class AgentApiRepository {
         isGuestOrder: false,
         invoiceRequired: false,
         invoiceMetadata: {},
-        clientTrace: input.isSandbox ? { sandbox: true } : {},
+        clientTrace: agentOrderClientTrace(input.isSandbox === true),
         totalAmount: input.totalAmount,
         faceValue: input.faceValue,
         sellAmount: input.sellAmount,

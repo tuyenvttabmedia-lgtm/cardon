@@ -124,4 +124,6 @@ export const EMAIL_POLICY_DISPOSABLE_DOMAINS: readonly string[] = [
   'rcpt.at',
   // Observed abuse cluster (agent-register + B2C deposit-code spam, 2026-12).
   'euploading.com',
+  // Observed abuse (agent-register, 2026-12-03) — disposable / spam-flagged.
+  'olipii.com',
 ];
