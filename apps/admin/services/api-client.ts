@@ -2670,3 +2670,89 @@ export const agentCenterApi = {
     });
   },
 };
+
+export const einvoiceAdminApi = {
+  getSettings() {
+    return apiRequest<import('@/types/einvoice').EInvoiceSettings>('/admin/einvoice/settings');
+  },
+  updateSettings(body: import('@/types/einvoice').EInvoiceSettingsUpdate) {
+    return apiRequest<import('@/types/einvoice').EInvoiceSettings>('/admin/einvoice/settings', {
+      method: 'PUT',
+      body,
+    });
+  },
+  testConnection() {
+    return apiRequest<Record<string, unknown>>('/admin/einvoice/test-connection', { method: 'POST' });
+  },
+  resume() {
+    return apiRequest<import('@/types/einvoice').EInvoiceSummary['pause']>('/admin/einvoice/resume', {
+      method: 'POST',
+    });
+  },
+  summary() {
+    return apiRequest<import('@/types/einvoice').EInvoiceSummary>('/admin/einvoice/summary');
+  },
+  list(params: { status?: string; q?: string; page?: number; pageSize?: number }) {
+    const q = new URLSearchParams();
+    if (params.status) q.set('status', params.status);
+    if (params.q) q.set('q', params.q);
+    q.set('page', String(params.page ?? 1));
+    q.set('pageSize', String(params.pageSize ?? 20));
+    return apiRequest<{
+      items: import('@/types/einvoice').EInvoiceDocument[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>(`/admin/einvoice/documents?${q}`);
+  },
+  preview(orderCode: string) {
+    return apiRequest<import('@/types/einvoice').EInvoicePreview>('/admin/einvoice/preview', {
+      method: 'POST',
+      body: { orderCode },
+    });
+  },
+  enqueue(orderCode: string) {
+    return apiRequest<import('@/types/einvoice').EInvoiceDocument>('/admin/einvoice/enqueue', {
+      method: 'POST',
+      body: { orderCode },
+    });
+  },
+  requeue(id: string) {
+    return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/requeue`, {
+      method: 'POST',
+    });
+  },
+  publish(id: string) {
+    return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/publish`, {
+      method: 'POST',
+    });
+  },
+  refreshStatus(id: string) {
+    return apiRequest<{ document: import('@/types/einvoice').EInvoiceDocument; misa: unknown }>(
+      `/admin/einvoice/documents/${id}/refresh-status`,
+      { method: 'POST' },
+    );
+  },
+  async downloadPdf(id: string, fileName: string) {
+    const token = getAccessToken();
+    const response = await fetch(`${getApiBaseUrl()}/admin/einvoice/documents/${id}/pdf`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      let message = 'Không tải được PDF hóa đơn';
+      try {
+        const body = (await response.json()) as { message?: string };
+        if (body?.message) message = body.message;
+      } catch {
+        // keep default message
+      }
+      throw new ApiClientError(message, response.status);
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
+};

@@ -1,0 +1,341 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { RequireRole } from '@/components/layout/AdminShell';
+import { Card, ErrorMessage } from '@/components/ui/Display';
+import { Button, Input, Label, Select } from '@/components/ui/Form';
+import { vi } from '@/lib/i18n/vi';
+import { ApiClientError, einvoiceAdminApi } from '@/services/api-client';
+import {
+  EINVOICE_LINES,
+  EINVOICE_LINE_LABELS,
+  type EInvoiceLine,
+  type EInvoiceLineConfig,
+  type EInvoiceSettings,
+} from '@/types/einvoice';
+
+const VAT_OPTIONS = [0, 5, 8, 10];
+
+function errorText(err: unknown) {
+  return err instanceof ApiClientError ? err.message : vi.app.requestFailed;
+}
+
+export default function EInvoiceSettingsPage() {
+  const [form, setForm] = useState<EInvoiceSettings | null>(null);
+  const [clientSecret, setClientSecret] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    einvoiceAdminApi
+      .getSettings()
+      .then(setForm)
+      .catch((err) => setError(errorText(err)));
+  }, []);
+
+  function patch<K extends keyof EInvoiceSettings>(key: K, value: EInvoiceSettings[K]) {
+    setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
+  }
+
+  function patchLine(line: EInvoiceLine, value: Partial<EInvoiceLineConfig>) {
+    setForm((prev) =>
+      prev ? { ...prev, lines: { ...prev.lines, [line]: { ...prev.lines[line], ...value } } } : prev,
+    );
+  }
+
+  async function save() {
+    if (!form) return;
+    if (form.enabled && !form.dryRun && !window.confirm('Bật phát hành THẬT: MISA sẽ xuất hóa đơn có giá trị pháp lý cho đơn mới. Tiếp tục?')) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await einvoiceAdminApi.updateSettings({
+        enabled: form.enabled,
+        dryRun: form.dryRun,
+        baseUrl: form.baseUrl,
+        clientId: form.clientId,
+        taxCode: form.taxCode,
+        username: form.username,
+        signType: form.signType,
+        invSeries: form.invSeries,
+        invTemplateNo: form.invTemplateNo,
+        sendEmail: form.sendEmail,
+        buyerFullName: form.buyerFullName,
+        paymentMethodName: form.paymentMethodName,
+        lines: form.lines,
+        ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
+        ...(password ? { password } : {}),
+      });
+      setForm(next);
+      setClientSecret('');
+      setPassword('');
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testConnection() {
+    setBusy(true);
+    setError(null);
+    setTestResult(null);
+    try {
+      setTestResult(await einvoiceAdminApi.testConnection());
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!form) {
+    return error ? <ErrorMessage message={error} /> : <p className="text-slate-500">{vi.app.loading}</p>;
+  }
+
+  const mode = !form.enabled ? 'Tắt' : form.dryRun ? 'Chạy thử (không gửi MISA)' : 'Phát hành thật';
+
+  return (
+    <RequireRole role="SUPER_ADMIN">
+      <div className="space-y-6">
+        {error && <ErrorMessage message={error} />}
+        {saved && <p className="text-sm text-emerald-600">{vi.app.saved}</p>}
+
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-slate-900">Trạng thái</h2>
+            <Link href="/finance/einvoice" className="text-sm font-semibold text-admin-700 hover:underline">
+              Xem danh sách hóa đơn →
+            </Link>
+          </div>
+          <p
+            className={
+              form.enabled && !form.dryRun
+                ? 'rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900'
+                : 'rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900'
+            }
+          >
+            Chế độ hiện tại: <b>{mode}</b>
+            {form.startFrom && (
+              <> · Chỉ xuất cho đơn tạo từ {new Date(form.startFrom).toLocaleString('vi-VN')} (không xuất bù đơn cũ)</>
+            )}
+          </p>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={form.enabled} onChange={(e) => patch('enabled', e.target.checked)} />
+            Bật tự động xuất hóa đơn sau khi giao hàng thành công
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={form.dryRun} onChange={(e) => patch('dryRun', e.target.checked)} />
+            Chạy thử: chỉ dựng và lưu dữ liệu hóa đơn, <b>không</b> gửi sang MISA
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={form.sendEmail} onChange={(e) => patch('sendEmail', e.target.checked)} />
+            MISA gửi email hóa đơn cho khách (email của đơn hàng)
+          </label>
+        </Card>
+
+        <Card className="space-y-4">
+          <h2 className="text-base font-semibold text-slate-900">Kết nối MISA</h2>
+          {form.missing.length > 0 && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Còn thiếu: {form.missing.join(', ')}
+            </p>
+          )}
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <Label>Base URL</Label>
+              <Input className="mt-1 font-mono text-sm" value={form.baseUrl} onChange={(e) => patch('baseUrl', e.target.value)} />
+            </div>
+            <div>
+              <Label>ClientID</Label>
+              <Input className="mt-1 font-mono text-sm" value={form.clientId} onChange={(e) => patch('clientId', e.target.value)} />
+            </div>
+            <div>
+              <Label>ClientSecret</Label>
+              <Input
+                className="mt-1 font-mono text-sm"
+                type="password"
+                autoComplete="new-password"
+                value={clientSecret}
+                onChange={(e) => setClientSecret(e.target.value)}
+                placeholder={form.clientSecretConfigured ? 'Đã lưu (ẩn) — nhập mới để thay' : 'Nhập ClientSecret'}
+              />
+            </div>
+            <div>
+              <Label>Mã số thuế người bán</Label>
+              <Input className="mt-1 font-mono text-sm" value={form.taxCode} onChange={(e) => patch('taxCode', e.target.value)} />
+            </div>
+            <div>
+              <Label>Tài khoản meInvoice (email/SĐT, không bật 2FA)</Label>
+              <Input className="mt-1 text-sm" value={form.username} onChange={(e) => patch('username', e.target.value)} />
+            </div>
+            <div>
+              <Label>Mật khẩu</Label>
+              <Input
+                className="mt-1 text-sm"
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={form.passwordConfigured ? 'Đã lưu (ẩn) — nhập mới để thay' : 'Nhập mật khẩu'}
+              />
+            </div>
+            <div>
+              <Label>Ký hiệu hóa đơn (InvSeries)</Label>
+              <Input
+                className="mt-1 font-mono text-sm"
+                value={form.invSeries}
+                onChange={(e) => patch('invSeries', e.target.value.toUpperCase())}
+                placeholder="VD: 1C26TAA"
+              />
+              <p className="mt-1 text-xs text-slate-500">Lấy từ “Kiểm tra kết nối” bên dưới. MISA tự đổi năm theo ngày hóa đơn.</p>
+            </div>
+            <div>
+              <Label>Mẫu số (InvTemplateNo, nếu MISA yêu cầu)</Label>
+              <Input className="mt-1 font-mono text-sm" value={form.invTemplateNo} onChange={(e) => patch('invTemplateNo', e.target.value)} />
+            </div>
+            <div>
+              <Label>Kiểu ký số</Label>
+              <Select
+                className="mt-1"
+                value={form.signType}
+                onChange={(e) => patch('signType', Number(e.target.value) === 5 ? 5 : 2)}
+              >
+                <option value={2}>2 — HSM / eSign (hóa đơn thường)</option>
+                <option value={5}>5 — Hóa đơn máy tính tiền</option>
+              </Select>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => void testConnection()}>
+              Kiểm tra kết nối (token · mẫu · chứng thư số)
+            </Button>
+          </div>
+          {testResult && (
+            <pre
+              className={`max-h-80 overflow-auto rounded-lg p-3 text-xs ${
+                testResult.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-red-900'
+              }`}
+            >
+              {JSON.stringify(testResult, null, 2)}
+            </pre>
+          )}
+        </Card>
+
+        <Card className="space-y-4">
+          <h2 className="text-base font-semibold text-slate-900">Nội dung hóa đơn</h2>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <Label>Họ tên người mua hàng</Label>
+              <Input className="mt-1 text-sm" value={form.buyerFullName} onChange={(e) => patch('buyerFullName', e.target.value)} />
+            </div>
+            <div>
+              <Label>Hình thức thanh toán</Label>
+              <Input
+                className="mt-1 text-sm"
+                value={form.paymentMethodName}
+                onChange={(e) => patch('paymentMethodName', e.target.value)}
+              />
+            </div>
+          </div>
+          <p className="text-xs text-slate-500">
+            Tên hàng hóa để trống = giống bảng kê “HĐ đầu ra bán lẻ” (vd. “Mã thẻ Viettel 100.000VND”). Có thể đặt mẫu riêng
+            cho từng nhóm với {'{product}'}, {'{variant}'}, {'{face}'}. Thuế suất áp dụng theo ngày hóa đơn: hết ngày “Áp dụng
+            đến” sẽ tự chuyển sang “Sau đó”.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="text-left text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="py-2 pr-3">Nhóm</th>
+                  <th className="py-2 pr-3">Xuất HĐ</th>
+                  <th className="py-2 pr-3">Thuế suất</th>
+                  <th className="py-2 pr-3">Áp dụng đến</th>
+                  <th className="py-2 pr-3">Sau đó</th>
+                  <th className="py-2 pr-3">ĐVT</th>
+                  <th className="py-2 pr-3">Mẫu tên hàng hóa</th>
+                </tr>
+              </thead>
+              <tbody>
+                {EINVOICE_LINES.map((line) => {
+                  const cfg = form.lines[line];
+                  return (
+                    <tr key={line} className="border-t border-slate-100 align-top">
+                      <td className="py-2 pr-3 font-semibold text-slate-800">{EINVOICE_LINE_LABELS[line]}</td>
+                      <td className="py-2 pr-3">
+                        <input
+                          type="checkbox"
+                          checked={cfg.enabled}
+                          onChange={(e) => patchLine(line, { enabled: e.target.checked })}
+                        />
+                      </td>
+                      <td className="py-2 pr-3">
+                        <Select
+                          className="w-24"
+                          value={cfg.vatRatePct}
+                          onChange={(e) => patchLine(line, { vatRatePct: Number(e.target.value) })}
+                        >
+                          {VAT_OPTIONS.map((r) => (
+                            <option key={r} value={r}>
+                              {r}%
+                            </option>
+                          ))}
+                        </Select>
+                      </td>
+                      <td className="py-2 pr-3">
+                        <Input
+                          type="date"
+                          className="w-40"
+                          value={cfg.vatRateUntil}
+                          onChange={(e) => patchLine(line, { vatRateUntil: e.target.value })}
+                        />
+                      </td>
+                      <td className="py-2 pr-3">
+                        <Select
+                          className="w-24"
+                          value={cfg.vatRateAfterPct}
+                          onChange={(e) => patchLine(line, { vatRateAfterPct: Number(e.target.value) })}
+                        >
+                          {VAT_OPTIONS.map((r) => (
+                            <option key={r} value={r}>
+                              {r}%
+                            </option>
+                          ))}
+                        </Select>
+                      </td>
+                      <td className="py-2 pr-3">
+                        <Input className="w-24" value={cfg.unitName} onChange={(e) => patchLine(line, { unitName: e.target.value })} />
+                      </td>
+                      <td className="py-2 pr-3">
+                        <Input
+                          className="min-w-64"
+                          value={cfg.goodsNameTemplate}
+                          placeholder="Giống bảng kê bán lẻ"
+                          onChange={(e) => patchLine(line, { goodsNameTemplate: e.target.value })}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={busy} onClick={() => void save()}>
+            {vi.app.save}
+          </Button>
+        </div>
+      </div>
+    </RequireRole>
+  );
+}

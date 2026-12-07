@@ -15,6 +15,7 @@ export const CONFIGURATION_SECTIONS = [
   { href: '/configuration/smtp', label: vi.configuration.smtp, title: vi.settings.smtpTitle, subtitle: vi.configuration.smtpSubtitle },
   { href: '/configuration/telegram', label: vi.configuration.telegram, title: vi.configuration.telegramTitle, subtitle: vi.configuration.telegramSubtitle },
   { href: '/configuration/turnstile', label: vi.configuration.turnstile, title: vi.configuration.turnstileTitle, subtitle: vi.configuration.turnstileSubtitle },
+  { href: '/configuration/einvoice', label: 'Hóa đơn MISA', title: 'Hóa đơn điện tử MISA meInvoice', subtitle: 'Tự xuất hóa đơn bán lẻ sau khi giao hàng — kết nối, thuế suất, tên hàng hóa' },
   { href: '/configuration/content-ai', label: vi.configuration.contentAi, title: vi.configuration.contentAiTitle, subtitle: vi.configuration.contentAiSubtitle },
   { href: '/configuration/webhooks', label: vi.configuration.webhooks, title: vi.configuration.webhooksTitle, subtitle: vi.configuration.webhooksSubtitle },
   { href: '/configuration/audit', label: vi.configuration.audit, title: vi.systemAudit.title, subtitle: vi.systemAudit.subtitle, permission: 'audit.read' },

@@ -18,6 +18,7 @@ const SECTIONS = [
   { href: '/finance/esim', label: 'eSIM', exact: false },
   { href: '/finance/supplier', label: 'Đối soát eSale', exact: false },
   { href: '/finance/retail', label: 'HĐ đầu ra bán lẻ', exact: false },
+  { href: '/finance/einvoice', label: 'HĐ điện tử MISA', exact: false },
   { href: '/finance/gateway-fee', label: 'Phí cổng TT', exact: false },
   { href: '/finance/summary', label: 'Tổng hợp tháng', exact: false },
 ];
@@ -102,6 +103,7 @@ function FinanceNav() {
 function FinanceShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isEsim = pathname === '/finance/esim' || pathname.startsWith('/finance/esim/');
+  const isEInvoice = pathname === '/finance/einvoice' || pathname.startsWith('/finance/einvoice/');
   return (
     <div className="space-y-4">
       <FinanceTabDateDefaultSync pathname={pathname} />
@@ -110,11 +112,13 @@ function FinanceShellInner({ children }: { children: React.ReactNode }) {
         <p className="mt-1 text-sm text-slate-500">
           {isEsim
             ? 'Lane eSIM — Doanh thu (F1) và đối soát PayPal fee CSV (F3). VND/USD tách. Không trộn VAT/Profit thẻ game.'
-            : 'Hóa đơn GTGT theo ngày — eSale · bán lẻ (tách 10%/8%) · phí cổng · tổng hợp. Không gồm đại lý / eSIM.'}
+            : isEInvoice
+              ? 'Hóa đơn điện tử MISA tự xuất cho đơn bán lẻ đã giao (thẻ, nạp, data, eSIM VND). Không gồm đại lý / đơn yêu cầu HĐ công ty.'
+              : 'Hóa đơn GTGT theo ngày — eSale · bán lẻ (tách 10%/8%) · phí cổng · tổng hợp. Không gồm đại lý / eSIM.'}
         </p>
       </div>
       <FinanceNav />
-      <FinanceDateBar />
+      {!isEInvoice && <FinanceDateBar />}
       {children}
     </div>
   );

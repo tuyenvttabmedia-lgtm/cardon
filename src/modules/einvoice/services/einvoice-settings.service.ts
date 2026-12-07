@@ -1,0 +1,159 @@
+import { Injectable } from '@nestjs/common';
+import { AuditTargetType, Prisma } from '@prisma/client';
+import { AuditService } from '../../auth/audit.service';
+import { SETTINGS_AUDIT_ACTION } from '../../settings/entities/settings.constants';
+import { SettingsRepository } from '../../settings/repositories/settings.repository';
+import { SettingsEncryptionService } from '../../settings/services/settings-encryption.service';
+import { UpdateEInvoiceSettingsDto } from '../dto/einvoice.dto';
+import {
+  EINVOICE_LINES,
+  EINVOICE_SETTINGS_KEY,
+  EInvoiceLineConfig,
+  ResolvedEInvoiceSettings,
+  StoredEInvoiceSettings,
+  missingCredentialFields,
+  resolveEInvoiceSettings,
+} from '../entities/einvoice-settings';
+
+const EINVOICE_PAUSE_KEY = 'state.einvoice.pause';
+
+export interface EInvoicePauseState {
+  paused: boolean;
+  until: string | null;
+  reason: string | null;
+}
+
+/**
+ * Reads settings straight from system_settings on every call: the worker process
+ * has its own SettingsStore cache and would not see admin edits made via the API.
+ */
+@Injectable()
+export class EInvoiceSettingsService {
+  constructor(
+    private readonly repository: SettingsRepository,
+    private readonly encryption: SettingsEncryptionService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async getStored(): Promise<StoredEInvoiceSettings> {
+    const row = await this.repository.findByKey(EINVOICE_SETTINGS_KEY);
+    return (row?.value as StoredEInvoiceSettings | null) ?? {};
+  }
+
+  async resolve(): Promise<ResolvedEInvoiceSettings> {
+    return resolveEInvoiceSettings(await this.getStored(), (enc) => this.decrypt(enc));
+  }
+
+  /** Pause lives in the DB because the worker sets it and the API (admin) reads/clears it. */
+  async getPause(): Promise<EInvoicePauseState> {
+    const row = await this.repository.findByKey(EINVOICE_PAUSE_KEY);
+    const value = row?.value as { until?: string; reason?: string } | null;
+    const until = value?.until ? Date.parse(value.until) : 0;
+    return until > Date.now()
+      ? { paused: true, until: new Date(until).toISOString(), reason: value?.reason ?? null }
+      : { paused: false, until: null, reason: null };
+  }
+
+  async setPause(until: Date, reason: string): Promise<void> {
+    await this.repository.upsert(EINVOICE_PAUSE_KEY, { until: until.toISOString(), reason: reason.slice(0, 500) });
+  }
+
+  async clearPause(): Promise<void> {
+    await this.repository.upsert(EINVOICE_PAUSE_KEY, {});
+  }
+
+  async getAdminView() {
+    const stored = await this.getStored();
+    const resolved = resolveEInvoiceSettings(stored, (enc) => this.decrypt(enc));
+    return {
+      enabled: resolved.enabled,
+      dryRun: resolved.dryRun,
+      baseUrl: resolved.baseUrl,
+      clientId: resolved.clientId,
+      clientSecret: this.encryption.maskSecret(resolved.clientSecret || undefined),
+      clientSecretConfigured: resolved.clientSecret !== '',
+      taxCode: resolved.taxCode,
+      username: resolved.username,
+      password: this.encryption.maskSecret(resolved.password || undefined),
+      passwordConfigured: resolved.password !== '',
+      signType: resolved.signType,
+      invSeries: resolved.invSeries,
+      invTemplateNo: resolved.invTemplateNo,
+      sendEmail: resolved.sendEmail,
+      buyerFullName: resolved.buyerFullName,
+      paymentMethodName: resolved.paymentMethodName,
+      startFrom: resolved.startFrom,
+      lines: resolved.lines,
+      missing: missingCredentialFields(resolved),
+    };
+  }
+
+  async update(adminId: string, dto: UpdateEInvoiceSettingsDto) {
+    const current = await this.getStored();
+    const lines: StoredEInvoiceSettings['lines'] = { ...(current.lines ?? {}) };
+    for (const line of EINVOICE_LINES) {
+      const patch = dto.lines?.[line];
+      if (patch) {
+        lines[line] = { ...(lines[line] ?? {}), ...stripUndefined(patch) } as Partial<EInvoiceLineConfig>;
+      }
+    }
+
+    const enabled = dto.enabled ?? current.enabled ?? false;
+    const next: StoredEInvoiceSettings = {
+      ...current,
+      enabled,
+      dryRun: dto.dryRun ?? current.dryRun ?? true,
+      baseUrl: dto.baseUrl !== undefined ? dto.baseUrl.trim() : current.baseUrl,
+      clientId: dto.clientId !== undefined ? dto.clientId.trim() : current.clientId,
+      clientSecretEnc: this.mergeSecret(dto.clientSecret, current.clientSecretEnc),
+      taxCode: dto.taxCode !== undefined ? dto.taxCode.trim() : current.taxCode,
+      username: dto.username !== undefined ? dto.username.trim() : current.username,
+      passwordEnc: this.mergeSecret(dto.password, current.passwordEnc),
+      signType: dto.signType ?? current.signType ?? 2,
+      invSeries: dto.invSeries !== undefined ? dto.invSeries.trim().toUpperCase() : current.invSeries,
+      invTemplateNo: dto.invTemplateNo !== undefined ? dto.invTemplateNo.trim() : current.invTemplateNo,
+      sendEmail: dto.sendEmail ?? current.sendEmail ?? true,
+      buyerFullName: dto.buyerFullName !== undefined ? dto.buyerFullName.trim() : current.buyerFullName,
+      paymentMethodName:
+        dto.paymentMethodName !== undefined ? dto.paymentMethodName.trim() : current.paymentMethodName,
+      // First switch-on fixes the cut-over: older orders are never auto-invoiced.
+      startFrom: current.startFrom ?? (enabled ? new Date().toISOString() : undefined),
+      lines,
+    };
+
+    await this.repository.upsert(EINVOICE_SETTINGS_KEY, next as Prisma.InputJsonValue);
+    await this.audit.recordEvent({
+      actorId: adminId,
+      action: SETTINGS_AUDIT_ACTION,
+      targetType: AuditTargetType.USER,
+      targetId: adminId,
+      metadata: {
+        settingKey: EINVOICE_SETTINGS_KEY,
+        updatedFields: Object.keys(dto),
+        enabled: next.enabled,
+        dryRun: next.dryRun,
+      },
+    });
+    return this.getAdminView();
+  }
+
+  private mergeSecret(plain: string | undefined, currentEnc: string | undefined): string | undefined {
+    if (plain === undefined) return currentEnc;
+    const trimmed = plain.trim();
+    if (!trimmed || /^\*{8}/.test(trimmed)) return currentEnc;
+    return this.encryption.encrypt(trimmed);
+  }
+
+  private decrypt(enc?: string): string | undefined {
+    if (!enc) return undefined;
+    try {
+      return this.encryption.decrypt(enc);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+function stripUndefined<T extends object>(obj: T): Partial<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
