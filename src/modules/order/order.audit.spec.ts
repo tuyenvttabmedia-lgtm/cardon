@@ -438,6 +438,7 @@ describe('Phase 2D.1 Order Integrity Audit', () => {
         companyName: 'ACME Co',
         taxCode: '0123456789',
         address: '123 Street',
+        invoiceEmail: 'ketoan@acme.test',
       });
 
       expect(createWithTransaction).toHaveBeenCalledWith(
@@ -447,6 +448,7 @@ describe('Phase 2D.1 Order Integrity Audit', () => {
             companyName: 'ACME Co',
             taxCode: '0123456789',
             address: '123 Street',
+            invoiceEmail: 'ketoan@acme.test',
           },
         }),
       );

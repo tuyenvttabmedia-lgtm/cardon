@@ -1546,6 +1546,7 @@ model Order {
   orderEvents          OrderEvent[]
   cardAccessLogs       CardAccessLog[]
   refundRequests       RefundRequest[]
+  einvoiceDocument     EInvoiceDocument?
 
   @@unique([agentId, agentRequestId])
   @@index([orderCode])
@@ -1830,6 +1831,48 @@ model LedgerEntry {
   @@index([referenceType, referenceId])
   @@index([deletedAt])
   @@map("ledger_entries")
+}
+
+enum EInvoiceDocumentStatus {
+  PENDING
+  PUBLISHING
+  ISSUED
+  NEEDS_REVIEW
+  SKIPPED
+  DRY_RUN
+}
+
+/// Retail e-invoice issued through MISA meInvoice. One per order; ref_id is the MISA RefID.
+model EInvoiceDocument {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  orderId               String                 @unique @map("order_id") @db.Uuid
+  refId                 String                 @unique @map("ref_id") @db.VarChar(64)
+  provider              String                 @default("MISA") @db.VarChar(32)
+  status                EInvoiceDocumentStatus @default(PENDING)
+  invSeries             String?                @map("inv_series") @db.VarChar(32)
+  invTemplateNo         String?                @map("inv_template_no") @db.VarChar(32)
+  invNo                 String?                @map("inv_no") @db.VarChar(32)
+  invDate               String?                @map("inv_date") @db.VarChar(10)
+  transactionId         String?                @map("transaction_id") @db.VarChar(128)
+  totalAmountWithoutVat Decimal                @default(0) @map("total_amount_without_vat") @db.Decimal(18, 2)
+  totalVatAmount        Decimal                @default(0) @map("total_vat_amount") @db.Decimal(18, 2)
+  totalAmount           Decimal                @default(0) @map("total_amount") @db.Decimal(18, 2)
+  payload               Json                   @default("{}")
+  lastResponse          Json?                  @map("last_response")
+  attempts              Int                    @default(0)
+  lastErrorCode         String?                @map("last_error_code") @db.VarChar(128)
+  lastErrorMessage      String?                @map("last_error_message") @db.VarChar(1000)
+  nextAttemptAt         DateTime?              @map("next_attempt_at") @db.Timestamptz(6)
+  publishingAt          DateTime?              @map("publishing_at") @db.Timestamptz(6)
+  issuedAt              DateTime?              @map("issued_at") @db.Timestamptz(6)
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
+  @@map("einvoice_documents")
 }
 
 model Invoice {

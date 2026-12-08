@@ -76,6 +76,12 @@ export class CreateOrderDto {
   @MaxLength(512)
   address?: string;
 
+  /** Company e-invoice: email MISA should send the PDF to (may differ from account email). */
+  @ValidateIf((dto: CreateOrderDto) => dto.invoiceRequired === true)
+  @IsEmail()
+  @MaxLength(255)
+  invoiceEmail?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(512)

@@ -324,6 +324,12 @@ export interface CreateOrderPayload {
   guestEmail?: string;
   guestPhone?: string;
   customerNote?: string;
+  invoiceRequired?: boolean;
+  companyName?: string;
+  taxCode?: string;
+  address?: string;
+  /** Company invoice: email MISA should deliver the PDF to. */
+  invoiceEmail?: string;
   paymentMethodCode?: string;
   /** eSIM only: VN = SePay VND, INTL = PayPal USD */
   market?: 'VN' | 'INTL';

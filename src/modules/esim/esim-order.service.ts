@@ -294,14 +294,39 @@ export class EsimOrderService {
         transactionId: txnCode,
         amount: customerPaid,
       });
+      // Company e-invoice only for VND retail eSIM — USD needs a manual FX invoice.
+      const wantCompanyInvoice = market === 'VN' && Boolean(dto.invoiceRequired);
+      const invoiceMetadata = wantCompanyInvoice
+        ? {
+            companyName: dto.companyName?.trim(),
+            taxCode: dto.taxCode?.trim().replace(/\s+/g, ''),
+            address: dto.address?.trim(),
+            invoiceEmail: dto.invoiceEmail?.trim().toLowerCase(),
+          }
+        : {};
+      if (wantCompanyInvoice) {
+        if (
+          !invoiceMetadata.companyName ||
+          !invoiceMetadata.taxCode ||
+          !invoiceMetadata.address ||
+          !invoiceMetadata.invoiceEmail
+        ) {
+          throw new BadRequestException(
+            'companyName, taxCode, address, and invoiceEmail are required when invoiceRequired is true',
+          );
+        }
+        if (!/^\d{10}(-\d{3})?$/.test(invoiceMetadata.taxCode)) {
+          throw new BadRequestException('taxCode must be a valid Vietnam MST (10 digits or 10-3 branch)');
+        }
+      }
       const created = await this.orderRepository.createWithTransaction(tx, {
         orderCode,
         transactionId: financial.id,
         userId: user?.id,
         guestEmail: buyerEmail,
         isGuestOrder: isGuest,
-        invoiceRequired: false,
-        invoiceMetadata: {},
+        invoiceRequired: wantCompanyInvoice,
+        invoiceMetadata,
         customerNote: dto.customerNote,
         clientTrace: {
           customerId: user?.id ?? null,

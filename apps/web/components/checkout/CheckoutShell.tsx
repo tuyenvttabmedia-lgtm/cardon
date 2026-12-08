@@ -11,8 +11,16 @@ import {
   CardOrderSummaryPanel,
   TelcoOrderSummaryPanel,
 } from '@/components/checkout/CheckoutSummaryPanels';
+import {
+  CompanyInvoiceFields,
+  companyInvoicePayload,
+  emptyCompanyInvoiceForm,
+  validateCompanyInvoiceForm,
+  type CompanyInvoiceFormValue,
+} from '@/components/checkout/CompanyInvoiceFields';
 import { QuantityInput, DEFAULT_MAX_QUANTITY } from '@/components/checkout/QuantityInput';
 import { LoginRequiredModal } from '@/components/checkout/LoginRequiredModal';
+import type { MessageKey } from '@/lib/i18n/messages';
 import {
   CatalogDataPackageCard,
   CatalogDenomCard,
@@ -187,6 +195,8 @@ function CheckoutShellInner({
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [orderLimitError, setOrderLimitError] = useState<OrderAmountLimitDetails | null>(null);
+  const [companyInvoice, setCompanyInvoice] = useState<CompanyInvoiceFormValue>(emptyCompanyInvoiceForm);
+  const [companyInvoiceShowErrors, setCompanyInvoiceShowErrors] = useState(false);
   const [payment, setPayment] = useState<Payment | null>(null);
   const [paidOrderMeta, setPaidOrderMeta] = useState<{
     orderId: string;
@@ -534,6 +544,14 @@ function CheckoutShellInner({
       return;
     }
 
+    const invoiceError = validateCompanyInvoiceForm(companyInvoice);
+    if (invoiceError) {
+      setCompanyInvoiceShowErrors(true);
+      setCheckoutError(t(invoiceError as MessageKey));
+      return;
+    }
+    setCompanyInvoiceShowErrors(false);
+
     if (!hasAuthSession() || !getAccessToken()) {
       const me = await refreshUser();
       if (!me?.email || !getAccessToken()) {
@@ -578,6 +596,7 @@ function CheckoutShellInner({
 
     try {
       let order;
+      const invoiceFields = companyInvoicePayload(companyInvoice);
       if (mode === 'CARD') {
         order = await orderApi.create(
           {
@@ -585,6 +604,7 @@ function CheckoutShellInner({
             paymentMethodCode,
             clientDeviceInfo: collectClientDeviceInfo(),
             locale: readBrowserLocale(),
+            ...invoiceFields,
           },
           orderIdempotencyKey,
         );
@@ -602,6 +622,7 @@ function CheckoutShellInner({
             paymentMethodCode,
             clientDeviceInfo: collectClientDeviceInfo(),
             locale: readBrowserLocale(),
+            ...invoiceFields,
           },
           orderIdempotencyKey,
         );
@@ -866,6 +887,12 @@ function CheckoutShellInner({
                   </div>
                 </div>
               )}
+
+              <CompanyInvoiceFields
+                value={companyInvoice}
+                onChange={setCompanyInvoice}
+                showErrors={companyInvoiceShowErrors}
+              />
 
               <div className="lg:hidden">
                 {mode === 'CARD' ? (

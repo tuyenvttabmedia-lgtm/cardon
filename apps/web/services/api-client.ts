@@ -497,3 +497,21 @@ export const paymentApi = {
     });
   },
 };
+
+/** CQT company lookup via MISA TT86 (authenticated checkout). */
+export const taxCodeApi = {
+  lookup(taxCode: string) {
+    const q = new URLSearchParams({ taxCode });
+    return apiRequest<{
+      ok: true;
+      taxCode: string;
+      companyName: string;
+      address: string;
+      activeStatus: string | null;
+      status: string | null;
+      owner: string | null;
+      isActive: boolean;
+      source: 'MISA_TT86';
+    }>(`/tax-code/lookup?${q}`);
+  },
+};

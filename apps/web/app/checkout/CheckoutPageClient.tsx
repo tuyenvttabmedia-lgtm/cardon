@@ -3,8 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CustomerPriceBreakdown } from '@/components/checkout/CustomerPriceBreakdown';
+import {
+  CompanyInvoiceFields,
+  companyInvoicePayload,
+  emptyCompanyInvoiceForm,
+  validateCompanyInvoiceForm,
+  type CompanyInvoiceFormValue,
+} from '@/components/checkout/CompanyInvoiceFields';
 import { QuantityInput, DEFAULT_MAX_QUANTITY } from '@/components/checkout/QuantityInput';
 import { PaymentMethodPicker, PaymentMethodsEmpty } from '@/components/checkout/PaymentPanel';
+import type { MessageKey } from '@/lib/i18n/messages';
 import { SepayPgCheckoutRedirect } from '@/components/checkout/SepayPgCheckoutRedirect';
 import { MegapayPgCheckoutOpen } from '@/components/checkout/MegapayPgCheckoutOpen';
 import { PageContainer } from '@/components/layout/PageContainer';
@@ -132,6 +140,8 @@ export default function CheckoutPageClient() {
   );
 
   const [guestEmail, setGuestEmail] = useState('');
+  const [companyInvoice, setCompanyInvoice] = useState<CompanyInvoiceFormValue>(emptyCompanyInvoiceForm);
+  const [companyInvoiceShowErrors, setCompanyInvoiceShowErrors] = useState(false);
   const captchaRef = useRef<TurnstileFieldHandle>(null);
   const checkoutIdempotencyKeyRef = useRef<string | null>(null);
   const payInFlightRef = useRef(false);
@@ -262,6 +272,16 @@ export default function CheckoutPageClient() {
         throw new Error('Vui lòng hoàn tất xác minh bảo mật');
       }
 
+      const allowCompanyInvoice =
+        !isEsim || (selectedOption ? esimMarketForGateway(selectedOption.gateway) === 'VN' : false);
+      const invoiceError = allowCompanyInvoice ? validateCompanyInvoiceForm(companyInvoice) : null;
+      if (invoiceError) {
+        setCompanyInvoiceShowErrors(true);
+        throw new Error(t(invoiceError as MessageKey));
+      }
+      setCompanyInvoiceShowErrors(false);
+      const invoiceFields = allowCompanyInvoice ? companyInvoicePayload(companyInvoice) : {};
+
       if (isEsim) {
         if (!quote || !selectedOption || !esimMethod) {
           throw new Error(t('checkout.esimNoMethod'));
@@ -277,6 +297,7 @@ export default function CheckoutPageClient() {
             }),
             guestEmail: isAuthenticated ? undefined : email,
             captchaToken: !isAuthenticated ? captchaToken || undefined : undefined,
+            ...invoiceFields,
           },
           orderIdempotencyKey,
         );
@@ -355,6 +376,7 @@ export default function CheckoutPageClient() {
           paymentMethodCode,
           locale: readBrowserLocale(),
           captchaToken: !isAuthenticated ? captchaToken || undefined : undefined,
+          ...invoiceFields,
         },
         orderIdempotencyKey,
       );
@@ -558,6 +580,14 @@ export default function CheckoutPageClient() {
                 </p>
               </div>
             ) : null}
+            {selectedOption && esimMarketForGateway(selectedOption.gateway) === 'VN' ? (
+              <CompanyInvoiceFields
+                className="mt-5"
+                value={companyInvoice}
+                onChange={setCompanyInvoice}
+                showErrors={companyInvoiceShowErrors}
+              />
+            ) : null}
             {!esimSalesOpen ? (
               <div className="mt-4"><EsimSalesOffNotice compact /></div>
             ) : null}
@@ -673,6 +703,13 @@ export default function CheckoutPageClient() {
             </p>
           </div>
         )}
+
+        <CompanyInvoiceFields
+          className="mt-6 shadow-card"
+          value={companyInvoice}
+          onChange={setCompanyInvoice}
+          showErrors={companyInvoiceShowErrors}
+        />
 
         <div className="mt-6 rounded-2xl border border-cardon-border bg-white p-6 shadow-card">
           <h2 className="font-semibold text-cardon-navy">{t('checkout.method')}</h2>
