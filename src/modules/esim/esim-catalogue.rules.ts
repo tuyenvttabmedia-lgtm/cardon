@@ -1185,7 +1185,8 @@ export function selectPublishablePackages<T extends SelectableAiraloPackage>(pac
 
 /** Phase A: richer shelf per destination (was 6–8). */
 const MAX_PUBLISH_PER_DEST = 12;
-const MIN_PUBLISH_PER_DEST = 8;
+/** Sparse-shelf floor used by unit tests / docs (fill loop targets MAX when stock allows). */
+export const MIN_PUBLISH_PER_DEST = 8;
 
 function pickForDestination<T extends SelectableAiraloPackage>(list: T[]): T[] {
   const buckets: Record<'short' | 'standard' | 'long' | 'month' | 'unlimited' | 'other', T[]> = {
@@ -1216,7 +1217,8 @@ function pickForDestination<T extends SelectableAiraloPackage>(list: T[]): T[] {
   const shortUnlimited = buckets.unlimited.filter((pkg) => pkg.validityDays <= 5);
   take(pickBestData(weekUnlimited.length > 0 ? weekUnlimited : buckets.unlimited));
   take(pickBestData(shortUnlimited));
-  if (out.length < MIN_PUBLISH_PER_DEST) {
+  // Fill toward MAX when Airalo has more SKUs (MIN is the intended sparse-shelf floor).
+  if (out.length < MAX_PUBLISH_PER_DEST) {
     const rest = [
       ...buckets.month,
       ...buckets.long,
@@ -1227,7 +1229,7 @@ function pickForDestination<T extends SelectableAiraloPackage>(list: T[]): T[] {
     ].filter((pkg) => !out.includes(pkg));
     rest.sort((left, right) => highDataScore(left) - highDataScore(right) || left.validityDays - right.validityDays);
     for (const pkg of rest) {
-      if (out.length >= MIN_PUBLISH_PER_DEST) break;
+      if (out.length >= MAX_PUBLISH_PER_DEST) break;
       take(pkg);
     }
   }

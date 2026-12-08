@@ -181,6 +181,7 @@ describe('esim-catalogue.rules', () => {
     const selected = selectPublishablePackages([...jp, ...xx]);
     expect(selected.length).toBeGreaterThanOrEqual(8);
     expect(selected.length).toBeLessThanOrEqual(12);
+    expect(selected.length).toBe(12);
     expect(selected.every((row) => row.destinationKey === 'jp')).toBe(true);
     expect(selected.some((row) => row.isUnlimited && row.fupClear)).toBe(true);
     expect(selected.some((row) => row.isUnlimited && !row.fupClear)).toBe(false);
