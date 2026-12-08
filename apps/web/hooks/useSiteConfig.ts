@@ -21,6 +21,13 @@ export function isTopupServiceVisible(config: PublicSiteConfig | null | undefine
   return config?.topup?.ready === true;
 }
 
+/** True when href points at the customer topup purchase surface (not news/articles). */
+export function isTopupPurchaseHref(href: string | null | undefined): boolean {
+  if (!href) return false;
+  const path = href.split('?')[0]?.split('#')[0]?.toLowerCase() ?? '';
+  return path === '/nap-cuoc' || path.startsWith('/nap-cuoc/');
+}
+
 export function filterHeaderMenuBySiteConfig<
   T extends { href: string },
 >(items: T[], config: PublicSiteConfig | null | undefined): T[] {
@@ -28,7 +35,7 @@ export function filterHeaderMenuBySiteConfig<
     if (item.href === '/nap-data' || item.href.startsWith('/nap-data/')) {
       return isDataServiceVisible(config);
     }
-    if (item.href === '/nap-cuoc' || item.href.startsWith('/nap-cuoc/')) {
+    if (isTopupPurchaseHref(item.href)) {
       return isTopupServiceVisible(config);
     }
     return true;
@@ -42,7 +49,7 @@ export function filterMobileNavBySiteConfig<
     if (item.url === '/nap-data' || item.url.startsWith('/nap-data/')) {
       return isDataServiceVisible(config);
     }
-    if (item.url === '/nap-cuoc' || item.url.startsWith('/nap-cuoc/')) {
+    if (isTopupPurchaseHref(item.url)) {
       return isTopupServiceVisible(config);
     }
     return true;

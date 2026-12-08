@@ -874,7 +874,7 @@ function CheckoutShellInner({
               </section>
 
               {mode === 'CARD' && (
-                <div className="hidden lg:block">
+                <div>
                   <StepTitle n={3} title={t('checkout.qtyCards')} />
                   <div className="flex flex-wrap items-center gap-4">
                     <QuantityInput
@@ -896,7 +896,7 @@ function CheckoutShellInner({
 
               <div className="lg:hidden">
                 {mode === 'CARD' ? (
-                  <StepTitle n={3} title={t('checkout.pay')} />
+                  <StepTitle n={4} title={t('checkout.pay')} />
                 ) : (
                   <p className="mb-3 text-sm font-semibold text-cardon-navy">{t('product.payMethod')}</p>
                 )}

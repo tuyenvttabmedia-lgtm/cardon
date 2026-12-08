@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useThemeSettings } from '@/hooks/useThemeSettings';
+import { isTopupPurchaseHref, isTopupServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
 import { WEB_BUILD_VERSION } from '@/lib/build-version';
 import {
   resolveBoCongThuongBadge,
@@ -62,16 +63,26 @@ function FooterHref({
   );
 }
 
-function FooterColumnLinks({ col }: { col: FooterColumn }) {
+function FooterColumnLinks({
+  col,
+  topupVisible,
+}: {
+  col: FooterColumn;
+  topupVisible: boolean;
+}) {
   const { locale } = useLocale();
   const title = resolveThemeTitle(locale, col);
   const description = resolveThemeDescription(locale, col.description, col.descriptionEn);
+  const links = col.links.filter(
+    (link) => topupVisible || !isTopupPurchaseHref(link.href),
+  );
+  if (links.length === 0 && !description) return null;
   return (
     <div className="min-w-0">
       <p className="mb-3 text-sm font-semibold text-white">{title}</p>
       {description ? <p className="mb-3 text-sm leading-relaxed text-white/70">{description}</p> : null}
       <ul className="space-y-2.5 text-sm">
-        {col.links.map((link) => {
+        {links.map((link) => {
           const label = presentFooterLink(locale, link);
           return (
             <li key={`${col.title}-${link.href}-${link.label}`} className="min-w-0">
@@ -123,14 +134,19 @@ function BrandColumn({
   col,
   logoSrc,
   logoAccessory,
+  topupVisible = true,
 }: {
   col: FooterColumn;
   logoSrc?: string | null;
   /** Optional node rendered on the same row as the logo (mobile BCT badge). */
   logoAccessory?: ReactNode;
+  topupVisible?: boolean;
 }) {
   const { locale } = useLocale();
   const description = resolveThemeDescription(locale, col.description, col.descriptionEn);
+  const links = col.links.filter(
+    (link) => topupVisible || !isTopupPurchaseHref(link.href),
+  );
   return (
     <div className="min-w-0">
       <div
@@ -146,7 +162,7 @@ function BrandColumn({
         <p className="max-w-md text-sm leading-relaxed text-white/70">{description}</p>
       ) : null}
       <ul className="mt-4 max-w-md space-y-2.5 text-sm leading-relaxed text-white/70">
-        {col.links.map((link) => {
+        {links.map((link) => {
           const label = presentFooterLink(locale, link);
           return (
             <li key={`${col.title}-${link.href}-${link.label}`} className="min-w-0">
@@ -211,7 +227,13 @@ function BoCongThuongBadge({
   );
 }
 
-function FooterAccordions({ columns }: { columns: FooterColumn[] }) {
+function FooterAccordions({
+  columns,
+  topupVisible,
+}: {
+  columns: FooterColumn[];
+  topupVisible: boolean;
+}) {
   const { locale } = useLocale();
   const [open, setOpen] = useState<string | null>(null);
 
@@ -221,6 +243,10 @@ function FooterAccordions({ columns }: { columns: FooterColumn[] }) {
         const title = resolveThemeTitle(locale, col);
         const key = `${col.title}-${title}`;
         const isOpen = open === key;
+        const links = col.links.filter(
+          (link) => topupVisible || !isTopupPurchaseHref(link.href),
+        );
+        if (links.length === 0) return null;
         return (
           <div key={key} className="border-b border-white/10">
             <button
@@ -249,7 +275,7 @@ function FooterAccordions({ columns }: { columns: FooterColumn[] }) {
             {isOpen ? (
               <div className="pb-4">
                 <ul className="space-y-2.5 text-sm">
-                  {col.links.map((link) => {
+                  {links.map((link) => {
                     const label = presentFooterLink(locale, link);
                     return (
                       <li key={`${col.title}-${link.href}-${link.label}`}>
@@ -418,6 +444,8 @@ export function Footer() {
   const t = useT();
   const { locale } = useLocale();
   const { footerColumns, companyInfo, contactChannels, logoFooter } = useThemeSettings();
+  const siteConfig = useSiteConfig();
+  const topupVisible = isTopupServiceVisible(siteConfig);
   const home = stripLocalePrefix(pathname || '/').pathname === '/';
   const copyrightName =
     locale === 'en' && companyInfo.companyNameEn?.trim()
@@ -455,10 +483,10 @@ export function Footer() {
           <div className="lg:hidden">
             {brandColumn ? (
               <div className="mb-8">
-                <BrandColumn col={brandColumn} logoSrc={logoFooter} />
+                <BrandColumn col={brandColumn} logoSrc={logoFooter} topupVisible={topupVisible} />
               </div>
             ) : null}
-            <FooterAccordions columns={linkColumns} />
+            <FooterAccordions columns={linkColumns} topupVisible={topupVisible} />
           </div>
 
           {/* Desktop: multi-column grid — link columns only (BCT in bottom bar) */}
@@ -473,10 +501,12 @@ export function Footer() {
                   : 'lg:grid-cols-2',
             )}
           >
-            {brandColumn ? <BrandColumn col={brandColumn} logoSrc={logoFooter} /> : null}
+            {brandColumn ? (
+              <BrandColumn col={brandColumn} logoSrc={logoFooter} topupVisible={topupVisible} />
+            ) : null}
             {linkColumns.map((col, index) => (
               <div key={`${col.title}-${index}`} className="min-w-0">
-                <FooterColumnLinks col={col} />
+                <FooterColumnLinks col={col} topupVisible={topupVisible} />
               </div>
             ))}
           </div>
