@@ -40,6 +40,7 @@ import { storeOrderGuestEmail } from '@/lib/order-guest-email';
 import { EsimSalesOffNotice } from '@/components/esim/EsimSalesOffNotice';
 import { VnOnlyMarketNotice } from '@/components/market/VnOnlyMarketNotice';
 import { useRetailMarket } from '@/hooks/useRetailMarket';
+import { isCompanyInvoiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
 import { useLocale, useMoney, useT } from '@/components/i18n/LocaleProvider';
 import { customerFacingError } from '@/lib/i18n/customer-error';
 import { readBrowserLocale } from '@/lib/i18n/locale';
@@ -139,6 +140,7 @@ export default function CheckoutPageClient() {
     (v) => v.id === variantId,
   );
 
+  const siteConfig = useSiteConfig();
   const [guestEmail, setGuestEmail] = useState('');
   const [companyInvoice, setCompanyInvoice] = useState<CompanyInvoiceFormValue>(emptyCompanyInvoiceForm);
   const [companyInvoiceShowErrors, setCompanyInvoiceShowErrors] = useState(false);
@@ -273,7 +275,8 @@ export default function CheckoutPageClient() {
       }
 
       const allowCompanyInvoice =
-        !isEsim || (selectedOption ? esimMarketForGateway(selectedOption.gateway) === 'VN' : false);
+        isCompanyInvoiceVisible(siteConfig) &&
+        (!isEsim || (selectedOption ? esimMarketForGateway(selectedOption.gateway) === 'VN' : false));
       const invoiceError = allowCompanyInvoice ? validateCompanyInvoiceForm(companyInvoice) : null;
       if (invoiceError) {
         setCompanyInvoiceShowErrors(true);
@@ -580,7 +583,9 @@ export default function CheckoutPageClient() {
                 </p>
               </div>
             ) : null}
-            {selectedOption && esimMarketForGateway(selectedOption.gateway) === 'VN' ? (
+            {isCompanyInvoiceVisible(siteConfig) &&
+            selectedOption &&
+            esimMarketForGateway(selectedOption.gateway) === 'VN' ? (
               <CompanyInvoiceFields
                 className="mt-5"
                 value={companyInvoice}
@@ -704,12 +709,14 @@ export default function CheckoutPageClient() {
           </div>
         )}
 
-        <CompanyInvoiceFields
-          className="mt-6 shadow-card"
-          value={companyInvoice}
-          onChange={setCompanyInvoice}
-          showErrors={companyInvoiceShowErrors}
-        />
+        {isCompanyInvoiceVisible(siteConfig) ? (
+          <CompanyInvoiceFields
+            className="mt-6 shadow-card"
+            value={companyInvoice}
+            onChange={setCompanyInvoice}
+            showErrors={companyInvoiceShowErrors}
+          />
+        ) : null}
 
         <div className="mt-6 rounded-2xl border border-cardon-border bg-white p-6 shadow-card">
           <h2 className="font-semibold text-cardon-navy">{t('checkout.method')}</h2>

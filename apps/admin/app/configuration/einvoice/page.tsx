@@ -128,9 +128,19 @@ export default function EInvoiceSettingsPage() {
               <> · Chỉ xuất cho đơn tạo từ {new Date(form.startFrom).toLocaleString('vi-VN')} (không xuất bù đơn cũ)</>
             )}
           </p>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={form.enabled} onChange={(e) => patch('enabled', e.target.checked)} />
-            Bật tự động xuất hóa đơn sau khi giao hàng thành công
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={form.enabled}
+              onChange={(e) => patch('enabled', e.target.checked)}
+            />
+            <span>
+              Bật tự động xuất hóa đơn sau khi giao hàng thành công
+              <span className="mt-0.5 block text-xs text-slate-500">
+                Đồng thời hiện/ẩn ô «Xuất hóa đơn điện tử cho doanh nghiệp» trên trang thanh toán.
+              </span>
+            </span>
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.dryRun} onChange={(e) => patch('dryRun', e.target.checked)} />

@@ -479,16 +479,39 @@ export function EsimDetailClient({
                         : 'border-gray-100 hover:-translate-y-px hover:border-cardon-blue/40 hover:shadow-md'
                     }`}
                   >
-                    <span className="w-fit rounded-full bg-[#e7f0ff] px-2 py-0.5 text-[11px] font-semibold text-cardon-blue">
-                      eSIM
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-[#e7f0ff] px-2 py-0.5 text-[11px] font-semibold text-cardon-blue">
+                        eSIM
+                      </span>
+                      <span className="truncate text-[11px] font-semibold text-cardon-blue">
+                        {t('esim.coverage')}
+                      </span>
+                    </div>
                     <p className="mt-2 text-sm font-bold leading-tight text-cardon-navy sm:mt-3 sm:text-base md:text-lg">
                       {card.dataLabel} / {card.durationLabel}
                     </p>
-                    <p className="mt-2 text-[11px] font-semibold text-slate-500 sm:text-xs">
-                      {card.speedLabel || t('esim.speedFallback')}
-                      {card.operators[0] ? ` · ${card.operators[0]}` : ''}
-                    </p>
+                    <dl className="mt-3 grid grid-cols-1 gap-1 text-[11px] sm:grid-cols-3">
+                      <div className="min-w-0">
+                        <dt className="text-cardon-gray">{t('esim.data')}</dt>
+                        <dd className="mt-0.5 font-semibold leading-tight text-cardon-navy">{card.dataLabel}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-cardon-gray">{t('esim.duration')}</dt>
+                        <dd className="mt-0.5 font-semibold leading-tight text-cardon-navy">{card.durationLabel}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-cardon-gray">{t('esim.speed')}</dt>
+                        <dd className="mt-0.5 font-semibold leading-tight text-cardon-navy">
+                          {card.speedLabel || t('esim.speedFallback')}
+                        </dd>
+                      </div>
+                    </dl>
+                    {card.operators[0] ? (
+                      <p className="mt-2 truncate text-[11px] text-cardon-gray">
+                        {t('esim.network')}:{' '}
+                        <span className="font-semibold text-cardon-navy">{card.operators.join(', ')}</span>
+                      </p>
+                    ) : null}
                     <p className="mt-2 text-sm font-bold leading-tight text-cardon-blue sm:mt-3 sm:text-base md:text-lg">
                       <EsimShelfPrice sellPriceVnd={card.sellPriceVnd} chargeCurrency={card.chargeCurrency} chargeAmount={card.chargeAmount} />
                     </p>

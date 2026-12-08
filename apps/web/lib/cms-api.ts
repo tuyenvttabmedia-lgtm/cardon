@@ -405,6 +405,11 @@ export interface PublicSiteConfig {
     ready: boolean;
     reason: string | null;
   };
+  /** Mirrors admin “Bật tự động xuất hóa đơn…” — drives company MST form on checkout. */
+  einvoice?: {
+    enabled: boolean;
+    companyInvoiceReady: boolean;
+  };
 }
 
 export interface PlatformMaintenanceStatus {
