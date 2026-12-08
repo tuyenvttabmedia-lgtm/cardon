@@ -14,7 +14,9 @@ export function ServiceCheckoutPageLayout({
   return (
     <div className={cn(className)}>
       <div className="site-container space-y-6 py-6 md:py-8">
-        <HeroBanner variant={heroVariant} />
+        <div className="hidden md:block">
+          <HeroBanner variant={heroVariant} />
+        </div>
         {children}
       </div>
     </div>
