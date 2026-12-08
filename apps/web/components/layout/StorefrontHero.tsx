@@ -19,6 +19,8 @@ export type StorefrontHeroProps = {
    * `hub` — same visual language, but clipped so the body never sits under the header/hero text.
    */
   variant?: 'home' | 'hub';
+  /** Hide photo + spacer below `lg` (keep title/subtitle). Used on purchase hubs. */
+  hideBackgroundOnMobile?: boolean;
   search?: {
     id: string;
     value: string;
@@ -45,6 +47,7 @@ export function StorefrontHero({
   subtitle,
   headingLevel = 'p',
   variant = 'home',
+  hideBackgroundOnMobile = false,
   search,
   belowSearch,
   className,
@@ -67,6 +70,7 @@ export function StorefrontHero({
       className={cn(
         'home-hero-banner relative',
         isHub && 'home-hero-banner--hub',
+        hideBackgroundOnMobile && 'home-hero-banner--no-mobile-bg',
         className,
       )}
     >

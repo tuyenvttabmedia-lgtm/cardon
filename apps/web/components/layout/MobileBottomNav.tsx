@@ -4,7 +4,12 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useThemeSettings } from '@/hooks/useThemeSettings';
-import { filterMobileNavBySiteConfig, isDataServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
+import {
+  filterMobileNavBySiteConfig,
+  isDataServiceVisible,
+  isTopupServiceVisible,
+  useSiteConfig,
+} from '@/hooks/useSiteConfig';
 import { useBarePath, useLocale, useT } from '@/components/i18n/LocaleProvider';
 import { ACCOUNT_NAV_LINKS, isAccountNavActive } from '@/lib/account-nav';
 import { isAccountPath } from '@/lib/account-routes';
@@ -96,9 +101,11 @@ function MobileAccountSheet({
   const t = useT();
   const siteConfig = useSiteConfig();
   const ref = useRef<HTMLDivElement>(null);
-  const links = ACCOUNT_NAV_LINKS.filter(
-    (item) => !item.requiresData || isDataServiceVisible(siteConfig),
-  );
+  const links = ACCOUNT_NAV_LINKS.filter((item) => {
+    if (item.requiresData && !isDataServiceVisible(siteConfig)) return false;
+    if (item.requiresTopup && !isTopupServiceVisible(siteConfig)) return false;
+    return true;
+  });
 
   useEffect(() => {
     if (!open) return;

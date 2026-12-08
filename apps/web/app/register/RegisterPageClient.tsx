@@ -279,7 +279,6 @@ function RegisterForm() {
               autoComplete="tel"
               aria-invalid={Boolean(fieldErrors.phone)}
             />
-            <p className="mt-1 text-xs text-cardon-gray">{t('auth.phoneHint')}</p>
             <FieldError message={fieldErrors.phone} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -354,7 +353,6 @@ function RegisterForm() {
                 if (token) clearFieldError('captcha');
               }}
               label={t('auth.captchaLabel')}
-              hint={t('auth.captchaHint')}
               pendingText={t('auth.captchaPending')}
               readyText={t('auth.captchaReady')}
               className={fieldErrors.captcha ? 'border-red-300' : undefined}
