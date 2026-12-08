@@ -866,6 +866,32 @@ export function lifecycleForImportedRow(input: {
   return 'MAPPED';
 }
 
+/**
+ * Sale channel rules for hourly Airalo /packages sync:
+ * - Airalo presence = package still returned by GET /v2/packages
+ * - CardOn PUBLISHED = admin chose to sell among present packages
+ * - Missing from Airalo → must leave the sale channel (lifecycle INACTIVE)
+ * - Product ACTIVE only when ≥1 ACTIVE variant remains
+ */
+export function variantShouldBeOnSale(lifecycle: EsimCatalogLifecycleName): boolean {
+  return lifecycle === 'PUBLISHED';
+}
+
+export function productStatusFromActiveVariantCount(
+  activeVariantCount: number,
+): 'ACTIVE' | 'INACTIVE' {
+  return activeVariantCount > 0 ? 'ACTIVE' : 'INACTIVE';
+}
+
+export function packageMissingFromRemote(input: {
+  providerPackageId: string;
+  remoteIds: ReadonlySet<string>;
+}): boolean {
+  return !input.remoteIds.has(input.providerPackageId);
+}
+
+export const AIRALO_REMOTE_REMOVED_REASON = 'Absent from Airalo /v2/packages sync';
+
 export type SelectableAiraloPackage = {
   destinationKey: string;
   validityDays: number;

@@ -9,11 +9,14 @@ import {
   presentStorefrontOfferText,
   inferDestinationKey,
   lifecycleForImportedRow,
+  packageMissingFromRemote,
   parseDataAmountMb,
+  productStatusFromActiveVariantCount,
   PUBLISH_COUNTRY_ISOS,
   selectPublishablePackages,
   sellPriceFromAiralo,
   sellPriceFromCostVnd,
+  variantShouldBeOnSale,
 } from './esim-catalogue.rules';
 
 describe('esim-catalogue.rules', () => {
@@ -136,6 +139,26 @@ describe('esim-catalogue.rules', () => {
     expect(
       lifecycleForImportedRow({ mapped: true, costVnd: 1000, sellPriceVnd: 2000, selectedForPublish: true }),
     ).toBe('PUBLISHED');
+  });
+
+  it('sale channel: only PUBLISHED variants on sale; product follows active variants; remote absence detected', () => {
+    expect(variantShouldBeOnSale('PUBLISHED')).toBe(true);
+    expect(variantShouldBeOnSale('INACTIVE')).toBe(false);
+    expect(variantShouldBeOnSale('MAPPED')).toBe(false);
+    expect(productStatusFromActiveVariantCount(0)).toBe('INACTIVE');
+    expect(productStatusFromActiveVariantCount(2)).toBe('ACTIVE');
+    expect(
+      packageMissingFromRemote({
+        providerPackageId: 'burj-7days-1gb',
+        remoteIds: new Set(['other']),
+      }),
+    ).toBe(true);
+    expect(
+      packageMissingFromRemote({
+        providerPackageId: 'burj-7days-1gb',
+        remoteIds: new Set(['burj-7days-1gb']),
+      }),
+    ).toBe(false);
   });
 
   it('picks 6–8 packs per allowed destination and skips unclear unlimited', () => {
