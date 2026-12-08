@@ -184,6 +184,12 @@ export const authApi = {
       auth: false,
     });
   },
+  agentRegistrationMode() {
+    return apiRequest<{ mode: 'INVITE_ONLY' | 'PUBLIC_APPROVAL' | 'DISABLED' }>(
+      '/auth/agent-registration-mode',
+      { auth: false },
+    );
+  },
   agentRegister(payload: {
     accountType: 'PERSONAL' | 'HOUSEHOLD' | 'COMPANY';
     email: string;

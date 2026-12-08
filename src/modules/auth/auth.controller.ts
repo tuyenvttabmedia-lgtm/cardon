@@ -42,6 +42,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { PermissionsGuard } from './guards/permissions.guard';
 import { AuthenticatedUser } from './interfaces/authenticated-user.interface';
 import { RbacService } from '../rbac/rbac.service';
+import { AgentInviteService } from '../agent/services/agent-invite.service';
 import { AgentRegistrationService } from '../agent/services/agent-registration.service';
 
 @Controller('auth')
@@ -50,9 +51,17 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly rbacService: RbacService,
     private readonly agentRegistrationService: AgentRegistrationService,
+    private readonly agentInviteService: AgentInviteService,
     private readonly abuseRateLimit: AbuseRateLimitService,
     private readonly turnstile: TurnstileService,
   ) {}
+
+  /** Public — storefront `/dang-ky-dai-ly` needs mode to show invite field / closed state. */
+  @Public()
+  @Get('agent-registration-mode')
+  getAgentRegistrationMode() {
+    return { mode: this.agentInviteService.getRegistrationMode() };
+  }
 
   @Public()
   @Throttle({ default: AUTH_REGISTER_THROTTLE })

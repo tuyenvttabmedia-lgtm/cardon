@@ -663,7 +663,7 @@ export class SettingsAdminService {
       agentLowBalanceThreshold:
         dto.agentLowBalanceThreshold ?? current.agentLowBalanceThreshold,
       agentRegistrationMode:
-        dto.agentRegistrationMode ?? current.agentRegistrationMode ?? 'PUBLIC_APPROVAL',
+        dto.agentRegistrationMode ?? current.agentRegistrationMode ?? 'INVITE_ONLY',
       customerTopupEnabled:
         dto.customerTopupEnabled ?? current.customerTopupEnabled ?? false,
       customerDataEnabled:

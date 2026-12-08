@@ -988,7 +988,7 @@ export class SettingsStoreService implements OnModuleInit {
     const agentRegistrationMode =
       envMode && (allowedModes as readonly string[]).includes(envMode)
         ? (envMode as (typeof allowedModes)[number])
-        : (stored?.agentRegistrationMode ?? 'PUBLIC_APPROVAL');
+        : (stored?.agentRegistrationMode ?? 'INVITE_ONLY');
 
     return {
       siteName: stored?.siteName ?? 'CardOn.vn',

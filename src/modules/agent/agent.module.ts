@@ -21,8 +21,13 @@ import { AgentInviteService } from './services/agent-invite.service';
 import { AgentOnboardingService } from './services/agent-onboarding.service';
 import { AgentRegistrationService } from './services/agent-registration.service';
 import { AgentKycDocumentService } from './services/agent-kyc-document.service';
+import { AgentStaleRegistrationCronService } from './services/agent-stale-registration.cron';
+import { AgentStaleRegistrationService } from './services/agent-stale-registration.service';
 import { AgentService } from './services/agent.service';
 import { LedgerService } from './services/ledger.service';
+import { shouldRegisterHttp } from '../../config/process-role';
+
+const httpCrons = shouldRegisterHttp() ? [AgentStaleRegistrationCronService] : [];
 
 @Module({
   imports: [
@@ -45,6 +50,8 @@ import { LedgerService } from './services/ledger.service';
     AgentOnboardingService,
     AgentRegistrationService,
     AgentKycDocumentService,
+    AgentStaleRegistrationService,
+    ...httpCrons,
     LedgerService,
     AgentService,
   ],
@@ -58,6 +65,7 @@ import { LedgerService } from './services/ledger.service';
     AgentRegistrationService,
     AgentOnboardingService,
     AgentKycDocumentService,
+    AgentStaleRegistrationService,
   ],
 })
 export class AgentModule {}
