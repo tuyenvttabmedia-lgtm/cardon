@@ -170,19 +170,48 @@ export function EsimCountryPlans({
         ) : (
           <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-2 sm:gap-3 xl:grid-cols-4">
             {shown.map((offer) => (
-              <li key={offer.id} className="flex flex-col rounded-xl border-2 border-gray-100 bg-white p-3 transition-all duration-200 hover:-translate-y-px hover:border-cardon-blue/40 hover:shadow-md sm:p-4">
-                <span className="w-fit rounded-full bg-[#e7f0ff] px-2 py-0.5 text-[11px] font-semibold text-cardon-blue">eSIM</span>
-                <p className="mt-2 text-sm font-bold leading-tight text-cardon-navy sm:mt-3 sm:text-base md:text-lg">{offer.dataLabel} / {offer.durationLabel}</p>
-                <p className="mt-2 flex min-w-0 items-center gap-1 text-[11px] font-semibold text-slate-500 sm:gap-1.5 sm:text-xs">
-                  <span className="text-cardon-blue"><SignalIcon /></span>
-                  <span className="truncate">{offer.speedLabel || t('esim.speedFallback')}</span>
+              <li
+                key={offer.id}
+                className="flex flex-col rounded-xl border-2 border-gray-100 bg-white p-3 transition-all duration-200 hover:-translate-y-px hover:border-cardon-blue/40 hover:shadow-md sm:p-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-full bg-[#e7f0ff] px-2 py-0.5 text-[11px] font-semibold text-cardon-blue">
+                    eSIM
+                  </span>
+                  <span className="inline-flex min-w-0 items-center gap-1 text-[11px] font-semibold text-cardon-blue">
+                    <span className="[&_svg]:h-3.5 [&_svg]:w-3.5">
+                      <SignalIcon />
+                    </span>
+                    <span className="truncate">{t('esim.coverage')}</span>
+                  </span>
+                </div>
+                <p className="mt-2 text-sm font-bold leading-tight text-cardon-navy sm:mt-3 sm:text-base md:text-lg">
+                  {offer.dataLabel} / {offer.durationLabel}
                 </p>
+                <dl className="mt-3 grid grid-cols-1 gap-1 text-[11px] sm:grid-cols-3">
+                  <PlanSpec label={t('esim.data')} value={offer.dataLabel} />
+                  <PlanSpec label={t('esim.duration')} value={offer.durationLabel} />
+                  <PlanSpec
+                    label={t('esim.speed')}
+                    value={offer.speedLabel || t('esim.speedFallback')}
+                  />
+                </dl>
+                {offer.operators.length > 0 ? (
+                  <p className="mt-2 truncate text-[11px] text-cardon-gray">
+                    {t('esim.network')}:{' '}
+                    <span className="font-semibold text-cardon-navy">{offer.operators.join(', ')}</span>
+                  </p>
+                ) : null}
                 <p className="mt-2 text-sm font-bold leading-tight text-cardon-blue sm:mt-3 sm:text-base md:text-lg">
-                  <EsimShelfPrice sellPriceVnd={offer.sellPriceVnd} chargeCurrency={offer.chargeCurrency} chargeAmount={offer.chargeAmount} />
+                  <EsimShelfPrice
+                    sellPriceVnd={offer.sellPriceVnd}
+                    chargeCurrency={offer.chargeCurrency}
+                    chargeAmount={offer.chargeAmount}
+                  />
                 </p>
                 <Link
                   href={`/esim/${offer.id}`}
-                  className="mt-3 inline-flex h-10 items-center justify-center rounded-xl bg-cardon-blue text-xs font-semibold text-white transition-colors duration-200 hover:bg-cardon-navy sm:mt-4 sm:h-11 sm:text-sm"
+                  className="mt-auto inline-flex h-10 items-center justify-center rounded-xl bg-cardon-blue text-xs font-semibold text-white transition-colors duration-200 hover:bg-cardon-navy sm:mt-4 sm:h-11 sm:text-sm"
                 >
                   {salesOpen ? t('esim.choose') : t('esim.viewPlan')}
                 </Link>
@@ -290,6 +319,15 @@ function Info({ icon, title, text }: { icon: ReactNode; title: string; text: str
         <p className="text-xs text-cardon-gray">{title}</p>
         <p className="mt-0.5 font-bold text-cardon-navy">{text}</p>
       </div>
+    </div>
+  );
+}
+
+function PlanSpec({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-cardon-gray">{label}</dt>
+      <dd className="mt-0.5 font-semibold leading-tight text-cardon-navy">{value}</dd>
     </div>
   );
 }

@@ -31,6 +31,7 @@ import {
 import { normalizeFooterColumn, normalizeHeaderMenuItem, normalizeMobileNavLabel } from '../entities/theme-locale';
 import { normalizeContactChannels, type ContactChannel } from '../entities/contact-channels';
 import { SETTINGS_KEYS } from '../../settings/entities/settings.constants';
+import { EINVOICE_SETTINGS_KEY } from '../../einvoice/entities/einvoice-settings';
 import { normalizeSearchConsoleVerification } from '../utils/seo-settings.util';
 import { defaultPageLayoutForSlug, resolveEffectivePageLayout } from '../entities/cms-page-layout';
 import {
@@ -587,6 +588,10 @@ export class CmsService {
     const dataFulfillmentReady = false;
     const dataReady = dataAdminEnabled && dataFulfillmentReady;
 
+    // Same admin switch as “Bật tự động xuất hóa đơn…” — gates storefront company-invoice form.
+    const einvoiceStored = this.settingsStore.getStored<{ enabled?: boolean }>(EINVOICE_SETTINGS_KEY);
+    const einvoiceEnabled = einvoiceStored?.enabled === true;
+
     return {
       company: theme.companyInfo ?? {},
       siteName: system.siteName ?? 'CardOn.vn',
@@ -619,6 +624,11 @@ export class CmsService {
           : !dataFulfillmentReady
             ? 'PROVIDER_FULFILLMENT_NOT_IMPLEMENTED'
             : null,
+      },
+      einvoice: {
+        enabled: einvoiceEnabled,
+        /** When false, hide “company e-invoice (MST)” on checkout. */
+        companyInvoiceReady: einvoiceEnabled,
       },
     };
   }

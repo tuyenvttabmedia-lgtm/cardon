@@ -21,6 +21,11 @@ export function isTopupServiceVisible(config: PublicSiteConfig | null | undefine
   return config?.topup?.ready === true;
 }
 
+/** Company MST e-invoice form on checkout — follows admin MISA auto-issue switch. */
+export function isCompanyInvoiceVisible(config: PublicSiteConfig | null | undefined): boolean {
+  return config?.einvoice?.companyInvoiceReady === true || config?.einvoice?.enabled === true;
+}
+
 /** True when href points at the customer topup purchase surface (not news/articles). */
 export function isTopupPurchaseHref(href: string | null | undefined): boolean {
   if (!href) return false;

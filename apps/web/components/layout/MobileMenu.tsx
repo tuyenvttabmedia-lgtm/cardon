@@ -144,17 +144,38 @@ export function MobileMenu({
                 ];
               }
 
+              const isEsim =
+                item.navKey === 'nav.esim' || (item.href || '').toLowerCase().includes('/esim');
+
               return [
                 <Link
                   key={`${item.href}-${item.label}`}
                   href={item.href}
                   onClick={onClose}
-                  className="flex items-center gap-3 border-b border-gray-100 px-3 py-3 last:border-b-0 hover:bg-cardon-light"
+                  className={cn(
+                    'flex items-center gap-3 border-b border-gray-100 px-3 py-3 last:border-b-0',
+                    isEsim
+                      ? 'bg-gradient-to-r from-[#fff4ea] to-white hover:from-[#ffedd5]'
+                      : 'hover:bg-cardon-light',
+                  )}
                 >
-                  {iconWrap(<MenuIcon kind="default" href={item.href} />, 'bg-slate-100 text-cardon-navy')}
-                  <span className="text-sm font-semibold text-cardon-navy">
+                  {iconWrap(
+                    <MenuIcon kind="default" href={item.href} />,
+                    isEsim ? 'bg-[#fff4ea] text-[#d97706] ring-1 ring-amber-200/80' : 'bg-slate-100 text-cardon-navy',
+                  )}
+                  <span
+                    className={cn(
+                      'min-w-0 flex-1 text-sm',
+                      isEsim ? 'font-extrabold text-cardon-navy' : 'font-semibold text-cardon-navy',
+                    )}
+                  >
                     {resolveMenuLabel(locale, item)}
                   </span>
+                  {isEsim ? (
+                    <span className="shrink-0 rounded-full bg-[#d97706] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                      Hot
+                    </span>
+                  ) : null}
                 </Link>,
               ];
             })}

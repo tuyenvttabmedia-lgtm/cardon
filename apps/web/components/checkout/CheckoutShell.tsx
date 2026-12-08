@@ -32,6 +32,7 @@ import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/hooks/useAuth';
 import { getActiveVariants, useProducts } from '@/hooks/useProducts';
 import { useRetailMarket } from '@/hooks/useRetailMarket';
+import { isCompanyInvoiceVisible } from '@/hooks/useSiteConfig';
 import { VnOnlyMarketNotice } from '@/components/market/VnOnlyMarketNotice';
 import { readBrowserLocale, stripLocalePrefix } from '@/lib/i18n/locale';
 import { useLocale, useMoney, useT } from '@/components/i18n/LocaleProvider';
@@ -544,7 +545,8 @@ function CheckoutShellInner({
       return;
     }
 
-    const invoiceError = validateCompanyInvoiceForm(companyInvoice);
+    const allowCompanyInvoice = isCompanyInvoiceVisible(siteConfig);
+    const invoiceError = allowCompanyInvoice ? validateCompanyInvoiceForm(companyInvoice) : null;
     if (invoiceError) {
       setCompanyInvoiceShowErrors(true);
       setCheckoutError(t(invoiceError as MessageKey));
@@ -596,7 +598,7 @@ function CheckoutShellInner({
 
     try {
       let order;
-      const invoiceFields = companyInvoicePayload(companyInvoice);
+      const invoiceFields = allowCompanyInvoice ? companyInvoicePayload(companyInvoice) : {};
       if (mode === 'CARD') {
         order = await orderApi.create(
           {
@@ -888,11 +890,13 @@ function CheckoutShellInner({
                 </div>
               )}
 
-              <CompanyInvoiceFields
-                value={companyInvoice}
-                onChange={setCompanyInvoice}
-                showErrors={companyInvoiceShowErrors}
-              />
+              {isCompanyInvoiceVisible(siteConfig) ? (
+                <CompanyInvoiceFields
+                  value={companyInvoice}
+                  onChange={setCompanyInvoice}
+                  showErrors={companyInvoiceShowErrors}
+                />
+              ) : null}
 
               <div className="lg:hidden">
                 {mode === 'CARD' ? (
