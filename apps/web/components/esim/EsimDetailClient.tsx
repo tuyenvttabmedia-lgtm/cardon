@@ -10,6 +10,7 @@ import { EsimProductGallery } from '@/components/esim/EsimProductGallery';
 import { dataAmountMb, destPhotoFor, durationDays, offerGallery } from '@/lib/esim-browse';
 import type { EsimPreviewOffer } from '@/lib/esim-offers';
 import { EsimSalesOffNotice } from '@/components/esim/EsimSalesOffNotice';
+import { ExpandableText } from '@/components/esim/ExpandableText';
 import { useLocale, useT } from '@/components/i18n/LocaleProvider';
 import { EsimShelfPrice } from '@/components/esim/EsimShelfPrice';
 import { customerFacingError } from '@/lib/i18n/customer-error';
@@ -260,28 +261,8 @@ export function EsimDetailClient({
             <p className="mt-2 text-sm font-semibold text-cardon-dark">
               {t('esim.tagline')}
             </p>
-            <p className={`mt-2 ${storefrontType.body}`}>
-              {offer.shortInfo || offer.summary || t('esim.fallbackSummary')}
-            </p>
           </div>
-          <ul className="grid grid-cols-2 gap-3">
-            {benefits.map((item) => (
-              <li
-                key={item.title}
-                className="flex items-start gap-2.5 rounded-2xl border border-cardon-border bg-white p-3 shadow-card transition-all duration-200 hover:-translate-y-px hover:border-cardon-blue/40 hover:shadow-md"
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e7f0ff] text-cardon-blue">
-                  {item.icon}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-bold text-cardon-navy">{item.title}</span>
-                  <span className="mt-0.5 block text-xs leading-relaxed text-cardon-gray">
-                    {item.text}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
+          {/* Purchase card first so Global/Asia/Europe country lists never push CTA off-screen. */}
           <section className="rounded-2xl bg-[#e7f0ff] p-4 md:p-5">
             <p className="text-xs font-semibold text-cardon-blue">{offer.groupLabel}</p>
             <h2 className={`mt-2 ${storefrontType.cardTitle}`}>
@@ -310,6 +291,27 @@ export function EsimDetailClient({
             )}
             {payError ? <p className="mt-2 text-sm text-red-600">{payError}</p> : null}
           </section>
+          <ul className="grid grid-cols-2 gap-3">
+            {benefits.map((item) => (
+              <li
+                key={item.title}
+                className="flex items-start gap-2.5 rounded-2xl border border-cardon-border bg-white p-3 shadow-card transition-all duration-200 hover:-translate-y-px hover:border-cardon-blue/40 hover:shadow-md"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e7f0ff] text-cardon-blue">
+                  {item.icon}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-cardon-navy">{item.title}</span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-cardon-gray">
+                    {item.text}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <ExpandableText
+            text={offer.shortInfo || offer.summary || t('esim.fallbackSummary')}
+          />
         </div>
       </div>
 
@@ -356,15 +358,18 @@ export function EsimDetailClient({
           <h2 className={storefrontType.sectionTitle}>
             {t('esim.introTitle')}
           </h2>
-          <p className="mt-2 text-sm leading-relaxed text-cardon-gray">
-            {offer.shortInfo || t('esim.introFallback')} {offer.activationLabel}
-          </p>
+          <ExpandableText
+            className="mt-2"
+            text={[offer.shortInfo || t('esim.introFallback'), offer.activationLabel]
+              .filter(Boolean)
+              .join(' ')}
+          />
           {offer.operatorInfo && offer.operatorInfo.length > 0 ? (
-            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-cardon-dark">
-              {offer.operatorInfo.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
+            <ExpandableText
+              className="mt-3"
+              text={offer.operatorInfo.join(' · ')}
+              collapsedLines={4}
+            />
           ) : null}
           <ul className="mt-4 space-y-2">
             {introPoints.map((item) => (
