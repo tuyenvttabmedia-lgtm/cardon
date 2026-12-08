@@ -37,6 +37,7 @@ import { VnOnlyMarketNotice } from '@/components/market/VnOnlyMarketNotice';
 import { readBrowserLocale, stripLocalePrefix } from '@/lib/i18n/locale';
 import { useLocale, useMoney, useT } from '@/components/i18n/LocaleProvider';
 import { customerFacingError } from '@/lib/i18n/customer-error';
+import { storefrontType } from '@/lib/storefront-type';
 import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { buildCustomerPriceViewFromVariant } from '@/lib/customer-price';
 import {
@@ -748,7 +749,7 @@ function CheckoutShellInner({
 
         {(title || description) && (
           <div className="text-center">
-            {title && <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{title}</h2>}
+            {title && <h2 className={storefrontType.sectionTitle}>{title}</h2>}
             {description && <p className="mt-1 text-sm text-cardon-gray">{description}</p>}
           </div>
         )}

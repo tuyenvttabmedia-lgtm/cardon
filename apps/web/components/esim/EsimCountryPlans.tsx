@@ -11,6 +11,7 @@ import { useT } from '@/components/i18n/LocaleProvider';
 import { EsimShelfPrice } from '@/components/esim/EsimShelfPrice';
 import type { MessageKey } from '@/lib/i18n/messages';
 import type { EsimPreviewOffer } from '@/lib/esim-offers';
+import { storefrontType } from '@/lib/storefront-type';
 import {
   PLAN_GROUPS,
   countriesFromOffers,
@@ -115,8 +116,8 @@ export function EsimCountryPlans({
                 <EsimFlag iso={country.iso} className="h-11 w-11 !ring-0 sm:h-14 sm:w-14 md:h-16 md:w-16" />
               </span>
               <div className="min-w-0">
-                <h1 className="text-2xl font-bold leading-tight sm:text-3xl md:text-4xl">eSIM {country.name}</h1>
-                <p className="mt-1 text-xs text-white/90 sm:text-sm md:text-base">{t('esim.connectBody')}</p>
+                <h1 className={storefrontType.pageTitleOnDark}>eSIM {country.name}</h1>
+                <p className="mt-1 text-sm text-white/90">{t('esim.connectBody')}</p>
               </div>
             </div>
             <ul className="esim-chip-rail mt-4 md:mt-5 md:flex-wrap md:overflow-visible">
@@ -164,7 +165,7 @@ export function EsimCountryPlans({
         </div>
         {activeGroup && GROUP_NOTES[activeGroup.id] ? <p className="mt-3 text-sm text-cardon-gray">{t(GROUP_NOTES[activeGroup.id])}</p> : null}
 
-        <h2 id="goi" className="mt-5 scroll-mt-24 text-xl font-bold text-cardon-navy md:text-2xl">{shown.length} {t('esim.planCount')} · {country.name}</h2>
+        <h2 id="goi" className={`mt-5 scroll-mt-24 ${storefrontType.sectionTitle}`}>{shown.length} {t('esim.planCount')} · {country.name}</h2>
         {shown.length === 0 ? (
           <p className="mt-3 rounded-2xl border border-dashed border-cardon-border bg-white p-4 text-sm text-cardon-gray">{t('esim.noPlanMatch')}</p>
         ) : (
@@ -185,7 +186,7 @@ export function EsimCountryPlans({
                     <span className="truncate">{t('esim.coverage')}</span>
                   </span>
                 </div>
-                <p className="mt-2 text-sm font-bold leading-tight text-cardon-navy sm:mt-3 sm:text-base md:text-lg">
+                <p className={`mt-2 sm:mt-3 ${storefrontType.cardTitle}`}>
                   {offer.dataLabel} / {offer.durationLabel}
                 </p>
                 <dl className="mt-3 grid grid-cols-1 gap-1 text-[11px] sm:grid-cols-3">
@@ -202,7 +203,7 @@ export function EsimCountryPlans({
                     <span className="font-semibold text-cardon-navy">{offer.operators.join(', ')}</span>
                   </p>
                 ) : null}
-                <p className="mt-2 text-sm font-bold leading-tight text-cardon-blue sm:mt-3 sm:text-base md:text-lg">
+                <p className={`mt-2 sm:mt-3 ${storefrontType.cardPrice}`}>
                   <EsimShelfPrice
                     sellPriceVnd={offer.sellPriceVnd}
                     chargeCurrency={offer.chargeCurrency}
@@ -221,7 +222,7 @@ export function EsimCountryPlans({
         )}
 
         <section id="thong-tin" className="mt-8 scroll-mt-24 rounded-2xl border border-[#e6edf5] bg-white p-4 shadow-sm sm:p-5">
-          <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('esim.about')} · {country.name}</h2>
+          <h2 className={storefrontType.sectionTitle}>{t('esim.about')} · {country.name}</h2>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-5">
             <Info icon={<SignalIcon />} title={t('esim.coverageLabel')} text={country.iso === 'ASIA' || country.iso === 'EUROPE' || country.iso === 'WORLD' ? t('esim.coverageRegion') : t('esim.coverageNational')} />
             <Info icon={<AntennaIcon />} title={t('esim.network')} text={networkText} />
@@ -231,7 +232,7 @@ export function EsimCountryPlans({
           </div>
         </section>
         <section id="huong-dan" className="mt-4 scroll-mt-24">
-          <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('esim.guide')}</h2>
+          <h2 className={storefrontType.sectionTitle}>{t('esim.guide')}</h2>
           <p className="mt-1 text-sm text-cardon-gray">{t('esim.guideLead')}</p>
           <div className="mt-4">
             <EsimInstallGuide offer={plans[0]} country={country.name} />
@@ -239,7 +240,7 @@ export function EsimCountryPlans({
           <Link href={listHref} className="mt-3 inline-flex font-semibold text-cardon-blue">{t('esim.backDirectory')}</Link>
         </section>
         <section id="faq" className="mt-4 scroll-mt-24 rounded-2xl border border-[#e6edf5] bg-white p-5 text-sm leading-relaxed text-cardon-gray">
-          <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('home.faqTitle')}</h2>
+          <h2 className={storefrontType.sectionTitle}>{t('home.faqTitle')}</h2>
           <p className="mt-3">{t('esim.howNote')}</p>
           <Link href="/tro-giup" className="mt-3 inline-flex font-semibold text-cardon-blue">{t('esim.moreFaq')}</Link>
         </section>
@@ -248,7 +249,7 @@ export function EsimCountryPlans({
       {filtersOpen ? (
         <div className="fixed inset-0 z-40 flex items-end bg-black/40 md:hidden" onClick={() => setFiltersOpen(false)}>
           <div className="max-h-[85vh] w-full overflow-auto rounded-t-3xl bg-white p-4 pb-28" onClick={(event) => event.stopPropagation()}>
-            <h2 className="text-lg font-bold text-cardon-navy">{t('esim.filters')}</h2>
+            <h2 className={storefrontType.sectionTitle}>{t('esim.filters')}</h2>
             <div className="mt-3 space-y-3">
               <Select label={t('esim.data')} value={data} onChange={(value) => replaceParams({ data: value })} options={dataOptions} />
               <Select label={t('esim.duration')} value={days} onChange={(value) => replaceParams({ days: value, span: '' })} options={dayOptions} />

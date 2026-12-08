@@ -15,6 +15,7 @@ import { EsimShelfPrice } from '@/components/esim/EsimShelfPrice';
 import { customerFacingError } from '@/lib/i18n/customer-error';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { withLocalePrefix } from '@/lib/i18n/locale';
+import { storefrontType } from '@/lib/storefront-type';
 
 const REGION_KEY: Record<string, MessageKey> = {
   JP: 'esim.region.asia',
@@ -253,13 +254,13 @@ export function EsimDetailClient({
 
         <div className="min-w-0 space-y-4">
           <div>
-            <h1 className="text-3xl font-bold leading-tight text-cardon-navy md:text-4xl">
+            <h1 className={storefrontType.pageTitle}>
               {offer.productName}
             </h1>
-            <p className="mt-2 text-base font-semibold text-cardon-dark">
+            <p className="mt-2 text-sm font-semibold text-cardon-dark">
               {t('esim.tagline')}
             </p>
-            <p className="mt-2 text-sm leading-relaxed text-cardon-gray">
+            <p className={`mt-2 ${storefrontType.body}`}>
               {offer.shortInfo || offer.summary || t('esim.fallbackSummary')}
             </p>
           </div>
@@ -283,7 +284,7 @@ export function EsimDetailClient({
           </ul>
           <section className="rounded-2xl bg-[#e7f0ff] p-4 md:p-5">
             <p className="text-xs font-semibold text-cardon-blue">{offer.groupLabel}</p>
-            <h2 className="mt-2 text-base font-bold leading-tight text-cardon-navy md:text-lg">
+            <h2 className={`mt-2 ${storefrontType.cardTitle}`}>
               {offer.title}
             </h2>
             <p className="mt-1 text-sm leading-relaxed text-cardon-dark">
@@ -291,7 +292,7 @@ export function EsimDetailClient({
               {offer.speedLabel ? ` · ${offer.speedLabel}` : ''}
               {network !== t('esim.speedFallback') ? ` · ${network}` : ''}
             </p>
-            <p className="mt-3 text-base font-bold leading-tight text-cardon-blue md:text-lg">
+            <p className={`mt-3 ${storefrontType.cardPrice}`}>
               <EsimShelfPrice sellPriceVnd={offer.sellPriceVnd} chargeCurrency={offer.chargeCurrency} chargeAmount={offer.chargeAmount} />
             </p>
             {salesOpen ? (
@@ -352,7 +353,7 @@ export function EsimDetailClient({
 
       <section id="tong-quan" className="scroll-mt-24 grid items-stretch gap-4 lg:grid-cols-2">
         <div className="h-full rounded-2xl border border-cardon-border bg-white p-5 shadow-card">
-          <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">
+          <h2 className={storefrontType.sectionTitle}>
             {t('esim.introTitle')}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-cardon-gray">
@@ -384,7 +385,7 @@ export function EsimDetailClient({
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a]/80 via-[#0f172a]/20 to-transparent" />
           <div className="absolute inset-x-0 bottom-0 p-5 text-white">
-            <h3 className="text-xl font-bold">{country}</h3>
+            <h3 className={storefrontType.pageTitle}>{country}</h3>
             <p className="mt-1 text-sm leading-relaxed text-white/90">{t('esim.travelBody')}</p>
           </div>
         </div>
@@ -393,7 +394,7 @@ export function EsimDetailClient({
       <section id="goi-xem-truoc" className="scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">
+            <h2 className={storefrontType.sectionTitle}>
               {t('esim.plansFor')} {country}
             </h2>
             <p className="mt-1 max-w-3xl text-sm text-cardon-gray">
@@ -487,7 +488,7 @@ export function EsimDetailClient({
                         {t('esim.coverage')}
                       </span>
                     </div>
-                    <p className="mt-2 text-sm font-bold leading-tight text-cardon-navy sm:mt-3 sm:text-base md:text-lg">
+                    <p className={`mt-2 sm:mt-3 ${storefrontType.cardTitle}`}>
                       {card.dataLabel} / {card.durationLabel}
                     </p>
                     <dl className="mt-3 grid grid-cols-1 gap-1 text-[11px] sm:grid-cols-3">
@@ -512,7 +513,7 @@ export function EsimDetailClient({
                         <span className="font-semibold text-cardon-navy">{card.operators.join(', ')}</span>
                       </p>
                     ) : null}
-                    <p className="mt-2 text-sm font-bold leading-tight text-cardon-blue sm:mt-3 sm:text-base md:text-lg">
+                    <p className={`mt-2 sm:mt-3 ${storefrontType.cardPrice}`}>
                       <EsimShelfPrice sellPriceVnd={card.sellPriceVnd} chargeCurrency={card.chargeCurrency} chargeAmount={card.chargeAmount} />
                     </p>
                     <span
@@ -533,7 +534,7 @@ export function EsimDetailClient({
       </section>
 
       <section id="huong-dan" className="scroll-mt-24">
-        <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('esim.guide')}</h2>
+            <h2 className={storefrontType.sectionTitle}>{t('esim.guide')}</h2>
         <p className="mt-1 max-w-3xl text-sm text-cardon-gray">{t('esim.guideLead')}</p>
         <div className="mt-4">
           <EsimInstallGuide offer={offer} country={country} />
@@ -541,7 +542,7 @@ export function EsimDetailClient({
       </section>
 
       <section id="cau-hoi" className="scroll-mt-24">
-        <h2 className="mb-3 text-xl font-bold text-cardon-navy md:text-2xl">{t('home.faqTitle')}</h2>
+        <h2 className={`mb-3 ${storefrontType.sectionTitle}`}>{t('home.faqTitle')}</h2>
         <FaqAccordion items={faq} title="" layout="split" />
       </section>
     </div>
@@ -649,7 +650,7 @@ function EsimLoadErrorBody({ message }: { message: string }) {
   const { locale } = useLocale();
   return (
     <>
-      <h1 className="text-2xl font-bold text-cardon-navy">{t('esim.installFail')}</h1>
+      <h1 className={storefrontType.pageTitle}>{t('esim.installFail')}</h1>
       <p className="mt-2 text-sm text-red-600">{customerFacingError(locale, new Error(message))}</p>
       <button
         type="button"
