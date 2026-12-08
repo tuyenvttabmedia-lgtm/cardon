@@ -161,24 +161,45 @@ describe('esim-catalogue.rules', () => {
     ).toBe(false);
   });
 
-  it('picks 6–8 packs per allowed destination and skips unclear unlimited', () => {
+  it('picks 8–12 packs per allowed destination and skips unclear unlimited', () => {
     const jp = [
       pack('jp', 3, 1024, false, false),
+      pack('jp', 5, 512, false, false),
       pack('jp', 7, 1024, false, false),
+      pack('jp', 7, 3072, false, false),
       pack('jp', 15, 2048, false, false),
+      pack('jp', 15, 5120, false, false),
       pack('jp', 30, 3072, false, false),
       pack('jp', 30, 10240, false, false),
+      pack('jp', 30, 20480, false, false),
       pack('jp', 7, -1, true, true),
       pack('jp', 3, -1, true, true),
+      pack('jp', 10, -1, true, true),
       pack('jp', 7, -1, true, false),
     ];
-    const vn = [pack('vn', 7, 1024, false, false)];
-    const selected = selectPublishablePackages([...jp, ...vn]);
-    expect(selected.length).toBeGreaterThanOrEqual(6);
-    expect(selected.length).toBeLessThanOrEqual(8);
+    const xx = [pack('xx', 7, 1024, false, false)];
+    const selected = selectPublishablePackages([...jp, ...xx]);
+    expect(selected.length).toBeGreaterThanOrEqual(8);
+    expect(selected.length).toBeLessThanOrEqual(12);
     expect(selected.every((row) => row.destinationKey === 'jp')).toBe(true);
     expect(selected.some((row) => row.isUnlimited && row.fupClear)).toBe(true);
     expect(selected.some((row) => row.isUnlimited && !row.fupClear)).toBe(false);
+  });
+
+  it('publishes phase-B destinations that were previously excluded', () => {
+    const pl = [
+      pack('pl', 3, 1024, false, false),
+      pack('pl', 7, 2048, false, false),
+      pack('pl', 15, 3072, false, false),
+      pack('pl', 30, 5120, false, false),
+      pack('pl', 30, 10240, false, false),
+      pack('pl', 7, -1, true, true),
+      pack('pl', 3, -1, true, true),
+      pack('pl', 10, 1024, false, false),
+    ];
+    const selected = selectPublishablePackages(pl);
+    expect(selected.length).toBeGreaterThanOrEqual(8);
+    expect(selected.every((row) => row.destinationKey === 'pl')).toBe(true);
   });
 });
 
