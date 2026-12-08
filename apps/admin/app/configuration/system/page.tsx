@@ -84,6 +84,7 @@ export default function SettingsSystemPage() {
         publicUrl: form.publicUrl,
         providerLowBalanceThreshold: form.providerLowBalanceThreshold,
         agentLowBalanceThreshold: form.agentLowBalanceThreshold,
+        agentRegistrationMode: form.agentRegistrationMode ?? 'INVITE_ONLY',
         customerTopupEnabled: form.customerTopupEnabled,
         customerDataEnabled: form.customerDataEnabled,
         customerEsimEnabled: form.customerEsimEnabled,
@@ -296,6 +297,29 @@ export default function SettingsSystemPage() {
             {retentionError ? (
               <p className="mt-1 text-xs text-red-600">{retentionError}</p>
             ) : null}
+          </SettingsField>
+          <SettingsField
+            label={vi.settings.agentRegistrationModeLabel}
+            tooltip={vi.settings.agentRegistrationModeTooltip}
+            hint={vi.settings.agentRegistrationModeHint}
+          >
+            <select
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              value={form.agentRegistrationMode ?? 'INVITE_ONLY'}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  agentRegistrationMode: e.target.value as
+                    | 'INVITE_ONLY'
+                    | 'PUBLIC_APPROVAL'
+                    | 'DISABLED',
+                })
+              }
+            >
+              <option value="INVITE_ONLY">INVITE_ONLY — bắt mã mời</option>
+              <option value="PUBLIC_APPROVAL">PUBLIC_APPROVAL — mở công khai</option>
+              <option value="DISABLED">DISABLED — đóng đăng ký</option>
+            </select>
           </SettingsField>
           <SettingsField
             label={vi.settings.agentDepositMinLabel}

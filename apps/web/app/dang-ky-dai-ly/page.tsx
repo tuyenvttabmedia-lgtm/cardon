@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { buildMetadata } from '@/lib/seo';
 import AgentRegisterPageClient from './AgentRegisterPageClient';
 
@@ -9,5 +10,9 @@ export const metadata: Metadata = buildMetadata({
 });
 
 export default function AgentRegisterPage() {
-  return <AgentRegisterPageClient />;
+  return (
+    <Suspense fallback={<p className="site-container py-10 text-cardon-gray">Đang tải...</p>}>
+      <AgentRegisterPageClient />
+    </Suspense>
+  );
 }

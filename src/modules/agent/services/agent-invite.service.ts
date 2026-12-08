@@ -14,7 +14,7 @@ export class AgentInviteService {
     const system = this.settingsStore.resolveSystemConfig();
     return (
       (system.agentRegistrationMode as AgentRegistrationMode) ??
-      AgentRegistrationMode.PUBLIC_APPROVAL
+      AgentRegistrationMode.INVITE_ONLY
     );
   }
 

@@ -1258,6 +1258,11 @@ export const vi = {
     auditLogRetentionTooltip:
       'Tự xóa nhật ký thay đổi cấu hình và nhật ký thao tác admin cũ hơn số ngày này. Chạy mỗi ngày.',
     auditLogRetentionHint: 'Mặc định 360 ngày. Cho phép 30–3650 ngày.',
+    agentRegistrationModeLabel: 'Chế độ đăng ký đại lý (public)',
+    agentRegistrationModeTooltip:
+      'INVITE_ONLY: bắt mã mời. PUBLIC_APPROVAL: mở form công khai (dễ spam). DISABLED: đóng hẳn.',
+    agentRegistrationModeHint:
+      'Khuyến nghị INVITE_ONLY. Tạo mã mời tại Đại lý → Đăng ký / Invite.',
     agentDepositMinLabel: 'Nạp hạn mức đại lý — tối thiểu (đ/lần)',
     agentDepositMinTooltip:
       'Số tiền tối thiểu mỗi lần đại lý nạp qua SePay QR. Hạ thấp khi UAT (vd 50.000).',
