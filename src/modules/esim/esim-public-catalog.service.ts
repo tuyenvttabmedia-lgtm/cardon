@@ -16,9 +16,20 @@ import { displayChargeForOffer } from './esim-checkout-options';
 import { marketFromEsimPackage } from './esim-market.rules';
 import { MANUAL_USD_VND_SOURCE, selectCheckoutFx } from '../fx/fx-rate.rules';
 import { assignEsimSeoSlugs, buildEsimOfferSeoBase } from './esim-offer-seo';
+import { toShelfOffers } from './esim-storefront-shelf';
 
 export const ESIM_JAPAN_PRODUCT_SLUG = 'esim-nhat-ban';
 export const ESIM_KOREA_PRODUCT_SLUG = 'esim-han-quoc';
+
+/** In-process TTL for public browse payloads (972+ SKUs). Not a money path. */
+const STOREFRONT_CACHE_TTL_MS = 90_000;
+
+type StorefrontCacheEntry = {
+  at: number;
+  salesOpen: boolean;
+  fullOffers: EsimPublicOffer[];
+  shelfOffers: EsimPublicOffer[];
+};
 
 export interface EsimPublicOffer {
   /** Public SEO URL slug (`han-quoc-2gb-15-ngay`). */
@@ -98,6 +109,8 @@ type EsimOfferDraft = EsimPublicOffer & { seoBase: string };
 
 @Injectable()
 export class EsimPublicCatalogService {
+  private readonly storefrontCache = new Map<string, StorefrontCacheEntry>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsStoreService,
@@ -113,13 +126,59 @@ export class EsimPublicCatalogService {
     ).ok;
   }
 
-  async listStorefront(locale?: string): Promise<EsimStorefrontCatalog> {
-    const offers = await this.listPublicOffers(locale);
-    return { salesOpen: this.salesOpen(), offers };
+  /** Default browse payload is shelf (lean). Pass view=full only for ops/debug. */
+  async listStorefront(
+    locale?: string,
+    view: 'shelf' | 'full' = 'shelf',
+  ): Promise<EsimStorefrontCatalog> {
+    const packed = await this.loadStorefront(locale);
+    return {
+      salesOpen: packed.salesOpen,
+      offers: view === 'full' ? packed.fullOffers : packed.shelfOffers,
+    };
+  }
+
+  async getStorefrontOffer(
+    slug: string,
+    locale?: string,
+  ): Promise<{ salesOpen: boolean; offer: EsimPublicOffer; siblings: EsimPublicOffer[] } | null> {
+    const key = slug.trim().toLowerCase();
+    if (!key) return null;
+    const packed = await this.loadStorefront(locale);
+    const offer =
+      packed.fullOffers.find(
+        (row) => row.id.toLowerCase() === key || row.legacyId.toLowerCase() === key,
+      ) ?? null;
+    if (!offer) return null;
+    const siblings = packed.shelfOffers.filter(
+      (row) => row.countryIso.toUpperCase() === offer.countryIso.toUpperCase(),
+    );
+    return { salesOpen: packed.salesOpen, offer, siblings };
   }
 
   async listPublicOffers(locale?: string): Promise<EsimPublicOffer[]> {
+    return (await this.loadStorefront(locale)).fullOffers;
+  }
+
+  private async loadStorefront(locale?: string): Promise<StorefrontCacheEntry> {
     const language = storefrontLocale(locale);
+    const cached = this.storefrontCache.get(language);
+    const now = Date.now();
+    if (cached && now - cached.at < STOREFRONT_CACHE_TTL_MS) {
+      return { ...cached, salesOpen: this.salesOpen() };
+    }
+    const fullOffers = await this.buildPublicOffers(language);
+    const entry: StorefrontCacheEntry = {
+      at: now,
+      salesOpen: this.salesOpen(),
+      fullOffers,
+      shelfOffers: toShelfOffers(fullOffers),
+    };
+    this.storefrontCache.set(language, entry);
+    return entry;
+  }
+
+  private async buildPublicOffers(language: StorefrontLocale): Promise<EsimPublicOffer[]> {
     const fxRate = await this.currentCheckoutFxRate();
     const rows = await this.prisma.esimAiraloPackage.findMany({
       where: {

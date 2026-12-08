@@ -9,10 +9,11 @@ import {
   esimOfferPath,
   esimOfferSeoDescription,
   esimOfferSeoTitle,
-  findEsimOfferBySlug,
 } from '@/lib/esim-seo';
-import { listEsimPreviewOffers } from '@/lib/esim-offers';
+import { getEsimOfferPage } from '@/lib/esim-offers';
 import { readRequestLocale } from '@/lib/i18n/request-locale';
+
+export const revalidate = 90;
 
 export async function generateMetadata({
   params,
@@ -21,25 +22,17 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const locale = await readRequestLocale();
-  const result = await listEsimPreviewOffers(locale);
+  const result = await getEsimOfferPage(slug, locale);
   const { localizedMetadata } = await import('@/lib/seo');
   if (!result.ok) {
     return localizedMetadata({
       title: locale === 'en' ? 'Travel eSIM' : 'eSIM du lịch',
       path: `/esim/${slug}`,
       enTitle: 'Travel eSIM',
+      robots: result.notFound ? 'noindex,follow' : undefined,
     });
   }
-  const matched = findEsimOfferBySlug(result.offers, slug);
-  if (!matched) {
-    return localizedMetadata({
-      title: locale === 'en' ? 'Travel eSIM' : 'eSIM du lịch',
-      path: `/esim/${slug}`,
-      enTitle: 'Travel eSIM',
-      robots: 'noindex,follow',
-    });
-  }
-  const { offer } = matched;
+  const { offer } = result;
   return localizedMetadata({
     title: esimOfferSeoTitle(offer, 'vi'),
     description: esimOfferSeoDescription(offer, 'vi'),
@@ -52,24 +45,21 @@ export async function generateMetadata({
 
 async function EsimDetailLoader({ slug }: { slug: string }) {
   const locale = await readRequestLocale();
-  const result = await listEsimPreviewOffers(locale);
+  const result = await getEsimOfferPage(slug, locale);
   if (!result.ok) {
+    if (result.notFound) notFound();
     return <EsimLoadError message={result.error} />;
   }
-  const matched = findEsimOfferBySlug(result.offers, slug);
-  if (!matched) {
-    notFound();
-  }
-  const { offer } = matched;
+  const { offer, siblings, salesOpen } = result;
   const plansHref = countryPlansHref(offer.countryIso);
   return (
     <>
       <EsimOfferJsonLd offer={offer} locale={locale} />
       <EsimDetailClient
         offer={offer}
-        offers={result.offers}
+        offers={siblings}
         plansHref={plansHref || esimOfferCountryPath(offer)}
-        salesOpen={result.salesOpen}
+        salesOpen={salesOpen}
       />
     </>
   );
@@ -83,11 +73,11 @@ export default async function EsimDetailPage({
   const { slug } = await params;
   // Resolve legacy Airalo slugs outside Suspense so 301 is not swallowed by streaming.
   const locale = await readRequestLocale();
-  const result = await listEsimPreviewOffers(locale);
-  if (result.ok) {
-    const matched = findEsimOfferBySlug(result.offers, slug);
-    if (matched?.viaLegacy) {
-      permanentRedirect(esimOfferPath(matched.offer));
+  const result = await getEsimOfferPage(slug, locale);
+  if (result.ok && result.offer.legacyId && result.offer.legacyId !== result.offer.id) {
+    const viaLegacy = slug.toLowerCase() === result.offer.legacyId.toLowerCase();
+    if (viaLegacy) {
+      permanentRedirect(esimOfferPath(result.offer));
     }
   }
 
