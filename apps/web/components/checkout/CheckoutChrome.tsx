@@ -99,17 +99,20 @@ function CheckoutChromeInner({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <StorefrontHero
-        variant="hub"
-        backgroundUrl={homeBackgrounds[hub.backgroundKey]}
-        title={hub.title}
-        subtitle={hub.subtitle}
-        headingLevel="p"
-      >
-        <HubHeroPoints points={hub.points} />
-      </StorefrontHero>
-      {/* Same pull-up as home category row — sits in the soft fade, not over hero copy. */}
-      <div className="relative z-10 site-container mt-1 space-y-6 pb-6 md:pb-8 lg:-mt-4">
+      {/* Mobile: hide hub header banners (keep on md+). Home hero stays elsewhere. */}
+      <div className="hidden md:block">
+        <StorefrontHero
+          variant="hub"
+          backgroundUrl={homeBackgrounds[hub.backgroundKey]}
+          title={hub.title}
+          subtitle={hub.subtitle}
+          headingLevel="p"
+        >
+          <HubHeroPoints points={hub.points} />
+        </StorefrontHero>
+      </div>
+      {/* Same pull-up as home category row on desktop; tighter top on mobile without hero. */}
+      <div className="relative z-10 site-container mt-3 space-y-6 pb-6 md:mt-1 md:pb-8 lg:-mt-4">
         {children}
       </div>
     </>

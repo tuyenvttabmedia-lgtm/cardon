@@ -384,15 +384,15 @@ function CategoryQuickTile({
   return (
     <Link
       href={href}
-      className="group flex items-center gap-2.5 rounded-xl border border-cardon-border/80 bg-white px-2.5 py-2.5 shadow-[0_1px_2px_rgba(16,36,72,0.04)] transition-all duration-200 active:scale-[0.98] hover:border-cardon-blue/35 hover:shadow-md focus-visible:ring-2 focus-visible:ring-cardon-blue"
+      className="group flex items-center gap-3 rounded-2xl border border-cardon-border bg-white px-3 py-3 shadow-[0_4px_14px_rgba(16,36,72,0.08)] transition-all duration-200 active:scale-[0.98] hover:border-cardon-blue/40 hover:shadow-md focus-visible:ring-2 focus-visible:ring-cardon-blue"
     >
       <span
-        className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${CATEGORY_TONE[tone]} [&_svg]:h-[18px] [&_svg]:w-[18px]`}
+        className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-sm ring-1 ring-black/5 ${CATEGORY_TONE[tone]} [&_svg]:h-6 [&_svg]:w-6`}
       >
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-bold leading-tight text-cardon-navy">
+        <span className="block truncate text-[15px] font-extrabold leading-tight text-cardon-navy">
           {title}
         </span>
         <span className="mt-0.5 block truncate text-[11px] leading-tight text-cardon-gray">

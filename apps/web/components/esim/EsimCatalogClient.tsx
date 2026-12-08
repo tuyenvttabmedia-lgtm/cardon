@@ -87,52 +87,77 @@ export function EsimCatalogClient({ result }: { result: EsimOfferResult }) {
 
   return (
     <div className="pb-8">
-      <StorefrontHero
-        variant="hub"
-        backgroundUrl={homeBackgrounds.hubHeroEsimBg}
-        title={t('esim.heroTitle')}
-        subtitle={t('esim.heroBody')}
-        headingLevel="h1"
-        search={{
-          id: 'esim-hero-search',
-          value: query,
-          placeholder: t('esim.searchPh'),
-          label: t('esim.searchLabel'),
-          onChange: setQuery,
-          onSubmit: onSearch,
-        }}
-        belowSearch={
-          <div className="mt-3 flex items-center gap-2 text-sm">
-            <span className="shrink-0 font-bold text-[#07142b]">{t('common.popular')}:</span>
-            <div className="esim-chip-rail min-w-0 flex-1">
-              {countries.map((country) => (
-                <Link
-                  key={country.iso}
-                  href={`/esim/diem-den?q=${encodeURIComponent(country.name)}`}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-full bg-white/90 px-3 font-semibold text-cardon-blue shadow-sm hover:bg-white"
-                >
-                  <EsimFlag iso={country.iso} className="h-5 w-5" />
-                  {country.name}
-                </Link>
-              ))}
+      {/* Mobile: hide eSIM hub banner; keep search + featured packages above the fold. */}
+      <div className="hidden md:block">
+        <StorefrontHero
+          variant="hub"
+          backgroundUrl={homeBackgrounds.hubHeroEsimBg}
+          title={t('esim.heroTitle')}
+          subtitle={t('esim.heroBody')}
+          headingLevel="h1"
+          search={{
+            id: 'esim-hero-search',
+            value: query,
+            placeholder: t('esim.searchPh'),
+            label: t('esim.searchLabel'),
+            onChange: setQuery,
+            onSubmit: onSearch,
+          }}
+          belowSearch={
+            <div className="mt-3 flex items-center gap-2 text-sm">
+              <span className="shrink-0 font-bold text-[#07142b]">{t('common.popular')}:</span>
+              <div className="esim-chip-rail min-w-0 flex-1">
+                {countries.map((country) => (
+                  <Link
+                    key={country.iso}
+                    href={`/esim/diem-den?q=${encodeURIComponent(country.name)}`}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-full bg-white/90 px-3 font-semibold text-cardon-blue shadow-sm hover:bg-white"
+                  >
+                    <EsimFlag iso={country.iso} className="h-5 w-5" />
+                    {country.name}
+                  </Link>
+                ))}
+              </div>
             </div>
-          </div>
-        }
-      >
-        <ul className="mt-4 grid max-w-md grid-cols-2 gap-2">
-          {HERO_POINTS.map((item) => (
-            <li
-              key={item.title}
-              className="inline-flex w-full items-center gap-2 rounded-full border border-white bg-white px-3.5 py-2 text-sm font-semibold leading-none text-cardon-navy shadow-sm"
-            >
-              <span className="text-cardon-blue [&_svg]:h-[18px] [&_svg]:w-[18px]">{item.icon}</span>
-              {t(item.title)}
-            </li>
-          ))}
-        </ul>
-      </StorefrontHero>
+          }
+        >
+          <ul className="mt-4 grid max-w-md grid-cols-2 gap-2">
+            {HERO_POINTS.map((item) => (
+              <li
+                key={item.title}
+                className="inline-flex w-full items-center gap-2 rounded-full border border-white bg-white px-3.5 py-2 text-sm font-semibold leading-none text-cardon-navy shadow-sm"
+              >
+                <span className="text-cardon-blue [&_svg]:h-[18px] [&_svg]:w-[18px]">{item.icon}</span>
+                {t(item.title)}
+              </li>
+            ))}
+          </ul>
+        </StorefrontHero>
+      </div>
 
-      <div className="relative z-10 site-container mt-1 space-y-6 sm:space-y-8 lg:-mt-4">
+      <div className="site-container mt-3 space-y-4 md:hidden">
+        <h1 className="text-xl font-extrabold text-cardon-navy">{t('esim.heroTitle')}</h1>
+        <form onSubmit={onSearch} className="flex gap-2">
+          <label htmlFor="esim-hero-search-mobile" className="sr-only">
+            {t('esim.searchLabel')}
+          </label>
+          <input
+            id="esim-hero-search-mobile"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('esim.searchPh')}
+            className="min-w-0 flex-1 rounded-xl border border-cardon-border bg-white px-3 py-2.5 text-sm font-medium text-cardon-navy shadow-sm"
+          />
+          <button
+            type="submit"
+            className="shrink-0 rounded-xl bg-cardon-blue px-4 py-2.5 text-sm font-semibold text-white"
+          >
+            {t('nav.search')}
+          </button>
+        </form>
+      </div>
+
+      <div className="relative z-10 site-container mt-3 space-y-6 sm:space-y-8 md:mt-1 lg:-mt-4">
         {!result.ok ? <ErrorBox message={result.error} /> : null}
         {result.ok && !result.salesOpen ? <EsimSalesOffNotice /> : null}
 
@@ -179,8 +204,8 @@ export function EsimCatalogClient({ result }: { result: EsimOfferResult }) {
 
         <ExploreDestinations countries={countries} offers={offers} />
 
-        <section>
-          <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('esim.featured')}</h2>
+        <section className="rounded-2xl border border-cardon-blue/15 bg-gradient-to-b from-[#eef5ff] to-white p-3 shadow-[0_8px_24px_rgba(16,36,72,0.06)] sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+          <h2 className="text-xl font-extrabold text-cardon-navy md:text-2xl">{t('esim.featured')}</h2>
           <div className="esim-chip-rail mt-3">
             {FEATURE_TABS.map((item) => (
               <button
@@ -193,11 +218,11 @@ export function EsimCatalogClient({ result }: { result: EsimOfferResult }) {
               </button>
             ))}
           </div>
-          <div className="esim-slide esim-slide-2col mt-4 max-sm:flex sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible lg:grid-cols-5">
+          <div className="esim-slide esim-slide-2col mt-4 max-sm:flex sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible lg:grid-cols-4 xl:grid-cols-7">
             {highlights.map((offer) => (
               <article
                 key={offer.id}
-                className="flex flex-col rounded-xl border-2 border-gray-100 bg-white p-3 transition-all duration-200 hover:-translate-y-px hover:border-cardon-blue/40 hover:shadow-md"
+                className="flex flex-col rounded-xl border-2 border-cardon-blue/20 bg-white p-3 shadow-sm transition-all duration-200 hover:-translate-y-px hover:border-cardon-blue/40 hover:shadow-md sm:border-gray-100 sm:shadow-none"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="rounded-full bg-[#e7f0ff] px-2 py-0.5 text-[11px] font-semibold text-cardon-blue">eSIM</span>

@@ -352,10 +352,10 @@ export function featuredOffers(
     const groups = [...byCountry.values()];
     const picks: EsimPreviewOffer[] = [];
     const longest = groups.reduce((max, group) => Math.max(max, group.length), 0);
-    for (let index = 0; index < longest && picks.length < 5; index += 1) {
+    for (let index = 0; index < longest && picks.length < 7; index += 1) {
       for (const group of groups) {
         const offer = group[index];
-        if (offer && picks.length < 5) picks.push(offer);
+        if (offer && picks.length < 7) picks.push(offer);
       }
     }
     return picks;
@@ -365,7 +365,7 @@ export function featuredOffers(
     if (mode === 'data') return dataAmountMb(b.dataLabel) - dataAmountMb(a.dataLabel);
     return durationDays(b.durationLabel) - durationDays(a.durationLabel);
   });
-  return sorted.slice(0, 5);
+  return sorted.slice(0, 7);
 }
 
 export const DIRECTORY_PAGE_SIZE = 32;

@@ -187,9 +187,9 @@ function BoCongThuongBadge({
       target="_blank"
       rel="noopener noreferrer"
       className={cn(
-        // Clip left PNG pad; height drives width via aspect-ratio (img is absolute)
-        'relative block shrink-0 overflow-hidden',
-        variant === 'mobile' ? 'h-8 sm:h-9' : 'h-10',
+        // Clip PNG pad; flush to box edges (no inner padding). Mobile height = social icons (h-9).
+        'relative block shrink-0 overflow-hidden p-0',
+        variant === 'mobile' ? 'h-9' : 'h-10',
         className,
       )}
       style={{ aspectRatio: `${BCT_BADGE_VISIBLE_W} / ${BCT_BADGE_NATIVE_H}` }}
@@ -202,7 +202,7 @@ function BoCongThuongBadge({
         width={BCT_BADGE_NATIVE_W}
         height={BCT_BADGE_NATIVE_H}
         decoding="async"
-        className="absolute top-0 h-full w-auto max-w-none"
+        className="absolute inset-y-0 h-full w-auto max-w-none"
         style={{
           left: `${(-BCT_BADGE_CROP_LEFT / BCT_BADGE_VISIBLE_W) * 100}%`,
         }}
@@ -363,8 +363,8 @@ function FooterBottomBar({
   return (
     <div className="border-t border-white/10">
       <div className="site-container flex flex-col gap-3 py-3.5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-center lg:gap-6">
-        {/* Mobile: BCT + social */}
-        <div className="flex items-center justify-start gap-3 lg:hidden">
+        {/* Mobile: BCT + social — same row height, no gap padding around BCT box */}
+        <div className="flex items-center justify-start gap-2.5 lg:hidden">
           <BoCongThuongBadge company={companyInfo} variant="mobile" />
           {social}
         </div>
