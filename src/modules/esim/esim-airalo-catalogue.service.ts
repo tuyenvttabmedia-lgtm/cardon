@@ -14,15 +14,19 @@ import { SettingsStoreService } from '../settings/services/settings-store.servic
 import { EsimAiraloAdapter, type AiraloCataloguePackage } from './esim-airalo.adapter';
 import { EsimAiraloCatalogueRepository } from './esim-airalo-catalogue.repository';
 import {
+  AIRALO_REMOTE_REMOVED_REASON,
   countryNameVi,
   activationLabelVi,
   costVndFromAiralo,
   destPhotoPath,
   lifecycleForImportedRow,
+  packageMissingFromRemote,
+  productStatusFromActiveVariantCount,
   retailVndFromAiralo,
   selectPublishablePackages,
   sellPriceFromAiralo,
   slugForDestination,
+  variantShouldBeOnSale,
   type EsimCatalogLifecycleName,
 } from './esim-catalogue.rules';
 
@@ -35,6 +39,8 @@ export interface AiraloImportSummary {
   reviewRequired: number;
   inactive: number;
   destinationsPublished: string[];
+  remoteRemoved: number;
+  saleRepaired: number;
 }
 
 @Injectable()
@@ -95,10 +101,15 @@ export class EsimAiraloCatalogueService {
 
     for (const pkg of priced) {
       const previous = existingById.get(pkg.providerPackageId);
+      // Admin/off-sale INACTIVE sticks while Airalo still lists the package — keep meta fresh
+      // but never leave variant/mapping ACTIVE.
       if (previous?.lifecycle === EsimCatalogLifecycle.INACTIVE) {
         await this.repository.upsertPackage(
           this.packageRow(provider.id, pkg, previous.lifecycle, previous.variantId, usdVndRate),
         );
+        if (previous.variantId) {
+          await this.syncVariantSale(previous.variantId, pkg, false);
+        }
         continue;
       }
       const selected = selectedIds.has(pkg.providerPackageId);
@@ -113,27 +124,35 @@ export class EsimAiraloCatalogueService {
         selectedForPublish: selected,
       });
       if (variantId) {
-        await this.syncVariantSale(variantId, pkg, lifecycle === EsimCatalogLifecycle.PUBLISHED);
+        await this.syncVariantSale(variantId, pkg, variantShouldBeOnSale(lifecycle));
       }
       await this.repository.upsertPackage(
         this.packageRow(provider.id, pkg, lifecycle, variantId, usdVndRate),
       );
     }
 
+    let remoteRemoved = 0;
     if (priced.length > 0) {
       const remoteIds = new Set(priced.map((pkg) => pkg.providerPackageId));
       for (const row of existing) {
-        if (row.lifecycle === EsimCatalogLifecycle.PUBLISHED && !remoteIds.has(row.providerPackageId)) {
-          await this.setLifecycle(row.id, EsimCatalogLifecycle.INACTIVE);
+        if (
+          !packageMissingFromRemote({
+            providerPackageId: row.providerPackageId,
+            remoteIds,
+          })
+        ) {
+          continue;
         }
+        // Airalo dropped the package from /v2/packages → leave sale channel entirely.
+        const changed = await this.deactivateMissingRemotePackage(row.id, row.variantId);
+        if (changed) remoteRemoved += 1;
       }
     }
 
-    // Product must not stay ACTIVE when every destination package/variant is INACTIVE
-    // (integrity warning + admin/web mismatch). Sync used to force product ACTIVE on upsert.
+    const saleRepaired = await this.enforceCatalogSaleInvariants();
     await this.reconcileAllEsimProductSaleStatus();
 
-    return this.summary();
+    return this.summary({ remoteRemoved, saleRepaired });
   }
 
   async setLifecycle(id: string, lifecycle: EsimCatalogLifecycle) {
@@ -181,7 +200,10 @@ export class EsimAiraloCatalogueService {
     return updated;
   }
 
-  private async summary(): Promise<AiraloImportSummary> {
+  private async summary(extra?: {
+    remoteRemoved?: number;
+    saleRepaired?: number;
+  }): Promise<AiraloImportSummary> {
     const counts = await this.repository.countByLifecycle();
     const published = await this.prisma.esimAiraloPackage.findMany({
       where: { lifecycle: EsimCatalogLifecycle.PUBLISHED },
@@ -195,7 +217,112 @@ export class EsimAiraloCatalogueService {
       reviewRequired: map.REVIEW_REQUIRED ?? 0,
       inactive: map.INACTIVE ?? 0,
       destinationsPublished: [...new Set(published.map((row) => row.destinationKey))].sort(),
+      remoteRemoved: extra?.remoteRemoved ?? 0,
+      saleRepaired: extra?.saleRepaired ?? 0,
     };
+  }
+
+  /**
+   * Package no longer returned by Airalo → INACTIVE + variant/mapping off sale.
+   * Returns true when lifecycle changed (or sale channel was repaired).
+   */
+  private async deactivateMissingRemotePackage(
+    packageId: string,
+    variantId: string | null,
+  ): Promise<boolean> {
+    const row = await this.repository.findPackageById(packageId);
+    if (!row) return false;
+    let changed = false;
+    if (row.lifecycle !== EsimCatalogLifecycle.INACTIVE) {
+      await this.repository.setPackageLifecycle(packageId, {
+        lifecycle: EsimCatalogLifecycle.INACTIVE,
+        publishedAt: null,
+        reviewReason: AIRALO_REMOTE_REMOVED_REASON,
+      });
+      changed = true;
+    } else if (row.reviewReason !== AIRALO_REMOTE_REMOVED_REASON) {
+      await this.repository.setPackageLifecycle(packageId, {
+        lifecycle: EsimCatalogLifecycle.INACTIVE,
+        publishedAt: null,
+        reviewReason: AIRALO_REMOTE_REMOVED_REASON,
+      });
+    }
+    if (variantId) {
+      const before = await this.prisma.productVariant.findUnique({
+        where: { id: variantId },
+        select: { status: true },
+      });
+      await this.prisma.productVariant.update({
+        where: { id: variantId },
+        data: { status: ProductVariantStatus.INACTIVE },
+      });
+      const mapping = await this.prisma.providerProductMapping.updateMany({
+        where: { productVariantId: variantId, providerId: row.providerId },
+        data: { status: ProviderProductMappingStatus.INACTIVE },
+      });
+      if (before?.status === ProductVariantStatus.ACTIVE || mapping.count > 0) {
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * Repair drift after sync: sale flags must match lifecycle.
+   * PUBLISHED ↔ ACTIVE variant/mapping; anything else ↔ INACTIVE.
+   */
+  private async enforceCatalogSaleInvariants(): Promise<number> {
+    const rows = await this.prisma.esimAiraloPackage.findMany({
+      where: { variantId: { not: null } },
+      select: {
+        id: true,
+        lifecycle: true,
+        variantId: true,
+        providerId: true,
+        costVnd: true,
+        sellPriceVnd: true,
+        providerPackageId: true,
+      },
+    });
+    let repaired = 0;
+    for (const row of rows) {
+      if (!row.variantId) continue;
+      const onSale = variantShouldBeOnSale(row.lifecycle);
+      const variant = await this.prisma.productVariant.findUnique({
+        where: { id: row.variantId },
+        select: { status: true },
+      });
+      if (!variant) continue;
+      const wantStatus = onSale ? ProductVariantStatus.ACTIVE : ProductVariantStatus.INACTIVE;
+      const wantMapping = onSale
+        ? ProviderProductMappingStatus.ACTIVE
+        : ProviderProductMappingStatus.INACTIVE;
+      if (variant.status !== wantStatus) {
+        await this.prisma.productVariant.update({
+          where: { id: row.variantId },
+          data: {
+            status: wantStatus,
+            deletedAt: onSale ? null : undefined,
+          },
+        });
+        repaired += 1;
+      }
+      const mappingUpdated = await this.prisma.providerProductMapping.updateMany({
+        where: {
+          productVariantId: row.variantId,
+          providerId: row.providerId,
+          status: { not: wantMapping },
+        },
+        data: {
+          status: wantMapping,
+          availability: ProviderProductAvailability.AVAILABLE,
+          providerProductCode: row.providerPackageId,
+          providerCost: row.costVnd,
+        },
+      });
+      if (mappingUpdated.count > 0) repaired += 1;
+    }
+    return repaired;
   }
 
   private pricePackage(pkg: AiraloCataloguePackage, usdVndRate: number) {
@@ -401,12 +528,13 @@ export class EsimAiraloCatalogueService {
         status: ProductVariantStatus.ACTIVE,
       },
     });
+    const next =
+      productStatusFromActiveVariantCount(activeVariants) === 'ACTIVE'
+        ? CatalogProductStatus.ACTIVE
+        : CatalogProductStatus.INACTIVE;
     await this.prisma.product.update({
       where: { id: productId },
-      data: {
-        status:
-          activeVariants > 0 ? CatalogProductStatus.ACTIVE : CatalogProductStatus.INACTIVE,
-      },
+      data: { status: next },
     });
   }
 

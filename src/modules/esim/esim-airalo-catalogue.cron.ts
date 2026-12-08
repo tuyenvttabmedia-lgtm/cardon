@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { EsimAiraloCatalogueService } from './esim-airalo-catalogue.service';
 
+/** Airalo requires catalogue refresh within 60 minutes; stay under that budget. */
 const SYNC_INTERVAL_MS = 55 * 60 * 1000;
 const FIRST_RUN_DELAY_MS = 90 * 1000;
 
@@ -38,7 +39,7 @@ export class EsimAiraloCatalogueCronService implements OnModuleInit, OnModuleDes
     try {
       const summary = await this.catalogue.importFromAiralo();
       this.logger.log(
-        `Airalo package sync ok imported=${summary.imported} published=${summary.published}`,
+        `Airalo package sync ok imported=${summary.imported} published=${summary.published} inactive=${summary.inactive} remoteRemoved=${summary.remoteRemoved} saleRepaired=${summary.saleRepaired}`,
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
