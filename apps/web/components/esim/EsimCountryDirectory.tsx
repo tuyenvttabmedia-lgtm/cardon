@@ -17,6 +17,7 @@ import {
   foldEsimText,
 } from '@/lib/esim-browse';
 import type { MessageKey } from '@/lib/i18n/messages';
+import { storefrontType } from '@/lib/storefront-type';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
@@ -82,8 +83,8 @@ export function EsimCountryDirectory({ result }: { result: EsimOfferResult }) {
       </p>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('esim.directory')}</h1>
-          <p className="mt-1 text-sm text-cardon-gray">{t('esim.directoryBody')}</p>
+          <h1 className={storefrontType.pageTitle}>{t('esim.directory')}</h1>
+          <p className={storefrontType.sectionLead}>{t('esim.directoryBody')}</p>
         </div>
         <p className="text-sm font-semibold text-cardon-navy">{filtered.length} {t('esim.destinations')}</p>
       </div>
@@ -173,7 +174,7 @@ export function EsimCountryDirectory({ result }: { result: EsimOfferResult }) {
       {filtersOpen ? (
         <div className="fixed inset-0 z-40 flex items-end bg-black/40 md:hidden" onClick={() => setFiltersOpen(false)}>
           <div className="max-h-[80vh] w-full overflow-auto rounded-t-3xl bg-white p-4 pb-28" onClick={(event) => event.stopPropagation()}>
-            <h2 className="text-lg font-bold text-cardon-navy">{t('esim.filters')}</h2>
+            <h2 className={storefrontType.sectionTitle}>{t('esim.filters')}</h2>
             <p className="mt-3 text-sm font-semibold text-cardon-navy">{t('esim.region')}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <FilterChip active={!region} onClick={() => replaceParams({ region: '' })} label={t('common.all')} />

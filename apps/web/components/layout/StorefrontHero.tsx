@@ -4,6 +4,7 @@ import Image from 'next/image';
 import type { FormEvent, ReactNode } from 'react';
 import { useT } from '@/components/i18n/LocaleProvider';
 import { isOptimizableImageSrc, optimizerImageSrc, resolveAssetUrl } from '@/lib/assets';
+import { storefrontType } from '@/lib/storefront-type';
 import { cn } from '@/lib/utils';
 
 export type StorefrontHeroProps = {
@@ -113,15 +114,12 @@ export function StorefrontHero({
             </p>
           ) : null}
           <TitleTag
-            className={cn(
-              'mt-3 max-w-xl text-[1.75rem] font-extrabold leading-[1.12] tracking-tight text-[#07142b] md:text-[2.15rem] xl:text-[2.35rem]',
-              !badgeText && 'mt-0',
-            )}
+            className={cn(storefrontType.heroTitle, !badgeText && 'mt-0')}
           >
             {title}
           </TitleTag>
           {subtitle ? (
-            <p className="mt-3 max-w-lg text-[17px] font-medium leading-snug text-[#1c2a44]">
+            <p className={storefrontType.heroSubtitle}>
               {subtitle}
             </p>
           ) : null}

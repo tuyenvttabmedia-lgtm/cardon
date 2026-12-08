@@ -27,6 +27,7 @@ import { useLocale, useT } from '@/components/i18n/LocaleProvider';
 import { EsimShelfPrice } from '@/components/esim/EsimShelfPrice';
 import { customerFacingError } from '@/lib/i18n/customer-error';
 import type { MessageKey } from '@/lib/i18n/messages';
+import { storefrontType } from '@/lib/storefront-type';
 
 const FEATURE_TABS = [
   { id: 'popular', label: 'common.popular' },
@@ -140,8 +141,8 @@ export function EsimCatalogClient({ result }: { result: EsimOfferResult }) {
 
         <section>
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('esim.popularDest')}</h2>
-            <Link href="/esim/diem-den" className="text-sm font-semibold text-cardon-blue hover:underline">{t('common.viewAll')} →</Link>
+            <h2 className={storefrontType.sectionTitle}>{t('esim.popularDest')}</h2>
+            <Link href="/esim/diem-den" className={storefrontType.sectionAction}>{t('common.viewAll')} →</Link>
           </div>
           {/* Mobile: 2-col horizontal slide; desktop: full grid */}
           <div className="esim-slide esim-slide-2col mt-4 max-sm:flex sm:grid sm:grid-cols-3 sm:gap-2.5 sm:overflow-visible lg:grid-cols-5">
@@ -182,7 +183,7 @@ export function EsimCatalogClient({ result }: { result: EsimOfferResult }) {
         <ExploreDestinations countries={countries} offers={offers} />
 
         <section className="rounded-2xl border border-cardon-blue/15 bg-gradient-to-b from-[#eef5ff] to-white p-3 shadow-[0_8px_24px_rgba(16,36,72,0.06)] sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
-          <h2 className="text-xl font-extrabold text-cardon-navy md:text-2xl">{t('esim.featured')}</h2>
+          <h2 className={storefrontType.sectionTitle}>{t('esim.featured')}</h2>
           <div className="esim-chip-rail mt-3">
             {FEATURE_TABS.map((item) => (
               <button
@@ -209,7 +210,7 @@ export function EsimCatalogClient({ result }: { result: EsimOfferResult }) {
                     <span className="truncate">{t('esim.coverage')}</span>
                   </Link>
                 </div>
-                <h3 className="mt-3 text-sm font-bold leading-tight text-cardon-navy sm:text-base md:text-lg">
+                <h3 className={`mt-3 ${storefrontType.cardTitle}`}>
                   {offer.dataLabel} / {offer.durationLabel}
                 </h3>
                 <dl className="mt-3 grid grid-cols-1 gap-1 text-[11px] sm:grid-cols-3">
@@ -218,7 +219,7 @@ export function EsimCatalogClient({ result }: { result: EsimOfferResult }) {
                   <Spec label={t('esim.speed')} value={offer.speedLabel || t('esim.speedFallback')} />
                 </dl>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="min-w-0 text-base font-bold leading-tight text-cardon-blue md:text-lg">
+                  <p className={`min-w-0 ${storefrontType.cardPrice}`}>
                     <EsimShelfPrice sellPriceVnd={offer.sellPriceVnd} chargeCurrency={offer.chargeCurrency} chargeAmount={offer.chargeAmount} />
                   </p>
                   <Link href={`/esim/${offer.id}`} className="inline-flex h-9 items-center justify-center rounded-lg bg-cardon-blue px-3 text-xs font-semibold text-white transition-colors duration-200 hover:bg-cardon-navy">
@@ -231,7 +232,7 @@ export function EsimCatalogClient({ result }: { result: EsimOfferResult }) {
         </section>
 
         <section>
-          <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('esim.why')}</h2>
+          <h2 className={storefrontType.sectionTitle}>{t('esim.why')}</h2>
           <ul className="esim-slide esim-slide-2col mt-4 max-sm:flex sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible lg:grid-cols-4">
             {REASONS.map((item) => (
               <li
@@ -249,11 +250,11 @@ export function EsimCatalogClient({ result }: { result: EsimOfferResult }) {
         </section>
 
         <section className="rounded-2xl border border-cardon-border bg-white p-4 shadow-card sm:rounded-3xl sm:p-5 md:p-6">
-          <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('esim.whatTitle')}</h2>
-          <div className="mt-3 max-w-3xl space-y-3 text-sm leading-relaxed text-cardon-gray">
+          <h2 className={storefrontType.sectionTitle}>{t('esim.whatTitle')}</h2>
+          <div className={`mt-3 max-w-3xl space-y-3 ${storefrontType.body}`}>
             <p>{t('esim.what1')}</p>
             <p>{t('esim.what2')}</p>
-            <h3 className="pt-1 text-base font-bold text-cardon-navy">{t('esim.howTitle')}</h3>
+            <h3 className={`pt-1 ${storefrontType.cardTitle}`}>{t('esim.howTitle')}</h3>
             <ol className="list-decimal space-y-1 pl-5">
               <li>{t('esim.how1')}</li>
               <li>{t('esim.how2')}</li>
@@ -331,7 +332,7 @@ function ExploreDestinations({
   return (
     <section>
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <h2 className="text-xl font-bold text-cardon-navy md:text-2xl">{t('esim.explore')}</h2>
+        <h2 className={storefrontType.sectionTitle}>{t('esim.explore')}</h2>
         <div className="esim-chip-rail sm:grid sm:grid-cols-3 sm:gap-2 sm:overflow-visible">
           <FilterSelect label={t('esim.data')} value={data} onChange={setData} options={dataOptions} />
           <FilterSelect label={t('esim.duration')} value={days} onChange={setDays} options={dayOptions} />
@@ -386,8 +387,8 @@ function ExploreDestinations({
                 >
                   <EsimFlag iso={country.iso} className="h-8 w-8 sm:h-9 sm:w-9" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold leading-tight text-cardon-navy sm:text-base md:text-lg">{country.name}</span>
-                    <span className="mt-0.5 block truncate text-xs font-bold leading-tight text-cardon-blue sm:text-sm">{t('esim.fromPrice')} <EsimShelfPrice sellPriceVnd={country.fromPrice} chargeCurrency={country.fromChargeCurrency} chargeAmount={country.fromChargeAmount} /></span>
+                    <span className={`block ${storefrontType.tileTitle}`}>{country.name}</span>
+                    <span className={storefrontType.tileFromPrice}>{t('esim.fromPrice')} <EsimShelfPrice sellPriceVnd={country.fromPrice} chargeCurrency={country.fromChargeCurrency} chargeAmount={country.fromChargeAmount} /></span>
                   </span>
                   <span aria-hidden className="hidden text-cardon-gray sm:inline">›</span>
                 </Link>
@@ -396,7 +397,7 @@ function ExploreDestinations({
           </ul>
           {hiddenCount > 0 ? (
             <div className="mt-3 text-right">
-              <Link href="/esim/diem-den" className="text-sm font-semibold text-cardon-blue hover:underline">
+              <Link href="/esim/diem-den" className={storefrontType.sectionAction}>
                 {t('common.viewAll')} ({matched.length}) →
               </Link>
             </div>

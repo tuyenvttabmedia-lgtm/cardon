@@ -6,6 +6,7 @@ import { BlogCard } from '@/components/blog/BlogCard';
 import { useLocale, useLocalizedHref, useT } from '@/components/i18n/LocaleProvider';
 import type { PublicBlogPost } from '@/lib/cms-api';
 import { BLOG_BASE_PATH } from '@/lib/routes';
+import { storefrontType } from '@/lib/storefront-type';
 
 export function NewsSection({ posts, icon }: { posts: PublicBlogPost[]; icon?: ReactNode }) {
   const t = useT();
@@ -16,7 +17,7 @@ export function NewsSection({ posts, icon }: { posts: PublicBlogPost[]; icon?: R
   if (!desktopItems.length) {
     return (
       <section>
-        <h2 className="text-xl font-bold text-cardon-navy md:text-[1.75rem]">{t('news.title')}</h2>
+        <h2 className={storefrontType.sectionTitle}>{t('news.title')}</h2>
         <p className="mt-3 rounded-2xl border border-dashed border-cardon-border bg-white p-4 text-sm text-cardon-gray">
           {t('news.empty')}
         </p>
@@ -27,13 +28,13 @@ export function NewsSection({ posts, icon }: { posts: PublicBlogPost[]; icon?: R
   return (
     <section className="overflow-x-hidden">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2.5 text-xl font-bold text-cardon-navy md:text-2xl">
+        <h2 className={`flex items-center gap-2.5 ${storefrontType.sectionTitle}`}>
           {icon ? <span className="inline-flex shrink-0 text-cardon-blue">{icon}</span> : null}
           {t('news.title')}
         </h2>
         <Link
           href={localizedHref(BLOG_BASE_PATH)}
-          className="shrink-0 text-sm font-semibold text-cardon-blue hover:underline"
+          className={storefrontType.sectionAction}
         >
           {t('common.viewAll')} →
         </Link>

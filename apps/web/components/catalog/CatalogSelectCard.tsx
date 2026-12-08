@@ -130,7 +130,7 @@ export function CatalogDenomCard({
           ✓
         </span>
       )}
-      <p className="text-base font-bold leading-tight md:text-lg">{faceValueLabel}</p>
+      <p className="text-sm font-bold leading-tight sm:text-base">{faceValueLabel}</p>
       <p
         className={cn(
           'mt-0.5 text-[11px] leading-tight md:text-xs',

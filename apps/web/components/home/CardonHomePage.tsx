@@ -18,6 +18,7 @@ import { useThemeSettings } from '@/hooks/useThemeSettings';
 import type { PublicBlogPost, PublicFaqItem } from '@/lib/cms-api';
 import { countryPlansHref } from '@/lib/esim-browse';
 import { backgroundLayer } from '@/lib/home-backgrounds';
+import { storefrontType } from '@/lib/storefront-type';
 import type { Product } from '@/types/api';
 
 const SHORTCUTS = [
@@ -409,17 +410,17 @@ function SectionHeading({
   return (
     <div className="mb-3">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="flex min-w-0 items-center gap-2.5 text-xl font-bold text-cardon-navy md:text-2xl">
+        <h2 className={`flex min-w-0 items-center gap-2.5 ${storefrontType.sectionTitle}`}>
           {icon ? <span className="inline-flex shrink-0 text-cardon-blue">{icon}</span> : null}
           {title}
         </h2>
         {href && action ? (
-          <Link href={href} className="shrink-0 text-sm font-semibold text-cardon-blue hover:underline">
+          <Link href={href} className={storefrontType.sectionAction}>
             {action} →
           </Link>
         ) : null}
       </div>
-      {text ? <p className="mt-1 max-w-2xl text-sm text-cardon-gray">{text}</p> : null}
+      {text ? <p className={storefrontType.sectionLead}>{text}</p> : null}
     </div>
   );
 }
@@ -556,11 +557,11 @@ function LogoSection({
   return (
     <section id={id}>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2.5 text-xl font-bold text-cardon-navy md:text-2xl">
+        <h2 className={`flex items-center gap-2.5 ${storefrontType.sectionTitle}`}>
           <span className="inline-flex shrink-0 text-cardon-blue">{icon}</span>
           {title}
         </h2>
-        <Link href={href} className="shrink-0 text-sm font-semibold text-cardon-blue hover:underline">
+        <Link href={href} className={storefrontType.sectionAction}>
           {t('common.viewAll')} →
         </Link>
       </div>

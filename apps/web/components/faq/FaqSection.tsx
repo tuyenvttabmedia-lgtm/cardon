@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useLocale, useT } from '@/components/i18n/LocaleProvider';
 import { FaqAccordion, type FaqItem } from '@/components/faq/FaqAccordion';
 import { fetchFaqsClient, type PublicFaqItem } from '@/lib/cms-api';
+import { storefrontType } from '@/lib/storefront-type';
 
 function mapItem(row: PublicFaqItem): FaqItem {
   return {
@@ -27,7 +28,7 @@ function FaqHeading({
 }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
-      <h2 className="flex items-center gap-2.5 text-xl font-bold text-cardon-navy md:text-2xl">
+      <h2 className={`flex items-center gap-2.5 ${storefrontType.sectionTitle}`}>
         {icon ? <span className="inline-flex shrink-0 text-cardon-blue">{icon}</span> : null}
         {heading}
       </h2>
@@ -100,7 +101,7 @@ export function FaqSection({
   if (!loaded) return null;
 
   const viewAll = showViewAll ? (
-    <Link href={viewAllHref} className="shrink-0 text-sm font-semibold text-cardon-blue hover:underline">
+    <Link href={viewAllHref} className={storefrontType.sectionAction}>
       {t('home.faqAll')} →
     </Link>
   ) : null;
