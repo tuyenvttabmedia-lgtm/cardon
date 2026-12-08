@@ -24,6 +24,7 @@ describe('W3 Turnstile controller order (register / agent-register / ticket)', (
       deps.auth as never,
       { getPermissionsForRole: jest.fn() } as never,
       deps.agent as never,
+      { getRegistrationMode: jest.fn() } as never,
       deps.abuse as never,
       deps.turnstile as never,
     );
