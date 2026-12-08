@@ -129,6 +129,10 @@ export class EsimAiraloCatalogueService {
       }
     }
 
+    // Product must not stay ACTIVE when every destination package/variant is INACTIVE
+    // (integrity warning + admin/web mismatch). Sync used to force product ACTIVE on upsert.
+    await this.reconcileAllEsimProductSaleStatus();
+
     return this.summary();
   }
 
@@ -160,11 +164,21 @@ export class EsimAiraloCatalogueService {
         data: { status: ProviderProductMappingStatus.INACTIVE },
       });
     }
-    return this.repository.setPackageLifecycle(id, {
+    const updated = await this.repository.setPackageLifecycle(id, {
       lifecycle,
       publishedAt: lifecycle === EsimCatalogLifecycle.PUBLISHED ? new Date() : null,
       reviewReason: lifecycle === EsimCatalogLifecycle.REVIEW_REQUIRED ? row.reviewReason : null,
     });
+    if (row.variantId) {
+      const variant = await this.prisma.productVariant.findUnique({
+        where: { id: row.variantId },
+        select: { productId: true },
+      });
+      if (variant?.productId) {
+        await this.reconcileEsimProductSaleStatus(variant.productId);
+      }
+    }
+    return updated;
   }
 
   private async summary(): Promise<AiraloImportSummary> {
@@ -282,7 +296,8 @@ export class EsimAiraloCatalogueService {
         name,
         description: `Gói eSIM ${name.replace(/^eSIM /, '')} trên CardOn.`,
         logoUrl: destPhotoPath(pkg.destinationKey || pkg.countryIso) || pkg.countryImageUrl || null,
-        status: CatalogProductStatus.ACTIVE,
+        // Stay INACTIVE until at least one package is PUBLISHED (variant ACTIVE).
+        status: CatalogProductStatus.INACTIVE,
       },
       update: {
         categoryId,
@@ -290,7 +305,7 @@ export class EsimAiraloCatalogueService {
         name,
         logoUrl: destPhotoPath(pkg.destinationKey || pkg.countryIso) || pkg.countryImageUrl || undefined,
         deletedAt: null,
-        status: CatalogProductStatus.ACTIVE,
+        // Do not force ACTIVE here — reconcileEsimProductSaleStatus owns sale status.
       },
     });
     const sku = skuForPackage(pkg.providerPackageId);
@@ -375,6 +390,34 @@ export class EsimAiraloCatalogueService {
         availability: ProviderProductAvailability.AVAILABLE,
       },
     });
+  }
+
+  /** ACTIVE product iff ≥1 non-deleted ACTIVE variant; otherwise INACTIVE. */
+  private async reconcileEsimProductSaleStatus(productId: string) {
+    const activeVariants = await this.prisma.productVariant.count({
+      where: {
+        productId,
+        deletedAt: null,
+        status: ProductVariantStatus.ACTIVE,
+      },
+    });
+    await this.prisma.product.update({
+      where: { id: productId },
+      data: {
+        status:
+          activeVariants > 0 ? CatalogProductStatus.ACTIVE : CatalogProductStatus.INACTIVE,
+      },
+    });
+  }
+
+  private async reconcileAllEsimProductSaleStatus() {
+    const products = await this.prisma.product.findMany({
+      where: { homeService: HomeServiceType.ESIM, deletedAt: null },
+      select: { id: true },
+    });
+    for (const product of products) {
+      await this.reconcileEsimProductSaleStatus(product.id);
+    }
   }
 }
 

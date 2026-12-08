@@ -107,15 +107,17 @@ export class ProductIntegrityService {
 
       const activeVariants = product.variants.filter((v) => v.status === ProductVariantStatus.ACTIVE);
       if (activeVariants.length === 0) {
+        const isActiveShell = product.status === CatalogProductStatus.ACTIVE;
         findings.push({
           id: nextId('prod'),
           domain: 'product',
-          severity: product.status === CatalogProductStatus.ACTIVE ? 'warning' : 'ok',
+          severity: isActiveShell ? 'warning' : 'ok',
           entityType: 'Product',
           entityId: product.id,
           entityLabel: label,
           message: 'Không có Variant ACTIVE',
-          autoFixable: false,
+          autoFixable: isActiveShell,
+          fixAction: isActiveShell ? 'deactivate_product_without_active_variants' : undefined,
         });
       }
 
@@ -291,6 +293,32 @@ export class ProductIntegrityService {
                 where: { productId: finding.entityId, status: ProductVariantStatus.ACTIVE },
                 data: { status: ProductVariantStatus.INACTIVE },
               });
+            }
+            break;
+          case 'deactivate_product_without_active_variants':
+            if (finding.entityId) {
+              const stillActive = await this.prisma.productVariant.count({
+                where: {
+                  productId: finding.entityId,
+                  deletedAt: null,
+                  status: ProductVariantStatus.ACTIVE,
+                },
+              });
+              if (stillActive === 0) {
+                await this.prisma.product.update({
+                  where: { id: finding.entityId },
+                  data: { status: CatalogProductStatus.INACTIVE },
+                });
+              } else {
+                result.skipped += 1;
+                result.actions.push({
+                  findingId: finding.id,
+                  action: finding.fixAction!,
+                  success: false,
+                  message: 'Product now has ACTIVE variants; skipped',
+                });
+                continue;
+              }
             }
             break;
           default:
