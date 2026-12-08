@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, useMemo, useState, type ReactNode } from 'react';
 import { useT } from '@/components/i18n/LocaleProvider';
 import type { MessageKey } from '@/lib/i18n/messages';
+import { EsimShelfPrice } from '@/components/esim/EsimShelfPrice';
 import { StorefrontHero } from '@/components/layout/StorefrontHero';
 import { CustomerProductLogo } from '@/components/product/CustomerProductLogo';
 import { FaqSection } from '@/components/faq/FaqSection';
@@ -15,6 +16,7 @@ import { useProducts } from '@/hooks/useProducts';
 import { isTopupServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
 import { useThemeSettings } from '@/hooks/useThemeSettings';
 import type { PublicBlogPost, PublicFaqItem } from '@/lib/cms-api';
+import { countryPlansHref } from '@/lib/esim-browse';
 import { backgroundLayer } from '@/lib/home-backgrounds';
 import type { Product } from '@/types/api';
 
@@ -28,12 +30,23 @@ const SHORTCUTS = [
 
 const POPULAR_QUERIES = ['Garena', 'Zing', 'Viettel', 'Mobifone', 'Vinaphone', 'eSIM'];
 
-const POPULAR_DESTINATIONS: Array<{ name: MessageKey; href: string; image: string }> = [
-  { name: 'home.destSea', href: '/esim', image: '/images/home/dest-sea.jpg' },
-  { name: 'home.destJp', href: '/esim/quoc-gia/JP', image: '/images/home/dest-japan.jpg' },
-  { name: 'home.destKr', href: '/esim/quoc-gia/KR', image: '/images/home/dest-korea.jpg' },
-  { name: 'home.destEu', href: '/esim', image: '/images/home/dest-europe.jpg' },
-  { name: 'home.destUs', href: '/esim', image: '/images/home/dest-usa.jpg' },
+export type HomeEsimDestPrice = {
+  iso: string;
+  fromPrice: number | null;
+  fromChargeCurrency?: string | null;
+  fromChargeAmount?: string | null;
+};
+
+const POPULAR_DESTINATIONS: Array<{
+  name: MessageKey;
+  iso: string;
+  image: string;
+}> = [
+  { name: 'home.destSea', iso: 'ASIA', image: '/images/home/dest-sea.jpg' },
+  { name: 'home.destJp', iso: 'JP', image: '/images/home/dest-japan.jpg' },
+  { name: 'home.destKr', iso: 'KR', image: '/images/home/dest-korea.jpg' },
+  { name: 'home.destEu', iso: 'EUROPE', image: '/images/home/dest-europe.jpg' },
+  { name: 'home.destUs', iso: 'US', image: '/images/home/dest-usa.jpg' },
 ];
 
 function purchaseHref(product: Product): string {
@@ -47,17 +60,25 @@ export function CardonHomePage({
   newsPosts,
   initialFaqs,
   initialHeroBg,
+  esimDestPrices = [],
 }: {
   newsPosts: PublicBlogPost[];
   initialFaqs?: PublicFaqItem[];
   /** SSR theme hero so first paint matches LCP preload (avoids default→CMS swap). */
   initialHeroBg?: string;
+  /** Min published plan price per popular destination (SSR). */
+  esimDestPrices?: HomeEsimDestPrice[];
 }) {
   const t = useT();
   const { products, loading } = useProducts();
   const { homeBackgrounds } = useThemeSettings();
   const siteConfig = useSiteConfig();
   const topupVisible = isTopupServiceVisible(siteConfig);
+  const destPriceByIso = useMemo(() => {
+    const map = new Map<string, HomeEsimDestPrice>();
+    for (const row of esimDestPrices) map.set(row.iso.toUpperCase(), row);
+    return map;
+  }, [esimDestPrices]);
   const [query, setQuery] = useState('');
   const normalized = query.trim().toLowerCase();
   // Prefer SSR CMS hero: hook defaults always fill homeHeroBg, so `|| initial` never wins.
@@ -243,29 +264,54 @@ export function CardonHomePage({
           text={t('home.destBody')}
         />
         <div className="flex snap-x gap-3 overflow-x-auto pb-1 lg:grid lg:grid-cols-5 lg:overflow-visible">
-          {POPULAR_DESTINATIONS.map((item) => (
-            <Link
-              key={item.name}
-              href={item.href}
-              className="group relative h-40 w-[78%] shrink-0 snap-start overflow-hidden rounded-2xl border border-transparent shadow-card transition-all duration-200 hover:-translate-y-px hover:border-cardon-blue/40 hover:shadow-md focus-visible:ring-2 focus-visible:ring-cardon-blue sm:w-[46%] lg:w-auto"
-            >
-              <Image
-                src={item.image}
-                alt=""
-                fill
-                sizes="(max-width: 640px) 78vw, (max-width: 1024px) 46vw, 220px"
-                loading="lazy"
-                className="object-cover object-center transition duration-300 group-hover:scale-105"
-              />
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pt-10 pb-3 text-white">
-                <span className="flex items-center justify-between gap-2 text-sm font-bold leading-tight">
-                  {t(item.name)}
-                  <span aria-hidden>→</span>
+          {POPULAR_DESTINATIONS.map((item) => {
+            const price = destPriceByIso.get(item.iso);
+            return (
+              <Link
+                key={item.name}
+                href={countryPlansHref(item.iso)}
+                className="group relative h-40 w-[72%] shrink-0 snap-start overflow-hidden rounded-2xl border border-transparent shadow-card transition-all duration-200 hover:-translate-y-px hover:border-cardon-blue/40 hover:shadow-md focus-visible:ring-2 focus-visible:ring-cardon-blue sm:w-[44%] lg:w-auto"
+              >
+                <Image
+                  src={item.image}
+                  alt=""
+                  fill
+                  sizes="(max-width: 640px) 72vw, (max-width: 1024px) 44vw, 220px"
+                  loading="lazy"
+                  className="object-cover object-center transition duration-300 group-hover:scale-105"
+                />
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-3 pt-12 pb-3 text-white">
+                  <span className="flex items-end justify-between gap-2">
+                    <span className="min-w-0">
+                      <span className="block truncate text-[15px] font-extrabold leading-tight tracking-tight">
+                        {t(item.name)}
+                      </span>
+                      {price?.fromPrice ? (
+                        <span className="mt-1 block truncate text-[12px] font-semibold leading-none text-white/95">
+                          {t('esim.fromPrice')}{' '}
+                          <EsimShelfPrice
+                            sellPriceVnd={price.fromPrice}
+                            chargeCurrency={price.fromChargeCurrency}
+                            chargeAmount={price.fromChargeAmount}
+                          />
+                        </span>
+                      ) : (
+                        <span className="mt-1 block text-[11px] font-medium leading-none text-white/80">
+                          {t('home.destPlans')}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      aria-hidden
+                      className="mb-0.5 shrink-0 text-base font-light leading-none text-white/80 transition-transform duration-200 group-hover:translate-x-0.5"
+                    >
+                      →
+                    </span>
+                  </span>
                 </span>
-                <span className="mt-0.5 block text-[11px] text-white/85">{t('home.viewEsim')}</span>
-              </span>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
       </section>
 
