@@ -12,6 +12,7 @@ import { NewsSection } from '@/components/home/NewsSection';
 import { HelpIcon, SectionGlyph } from '@/components/icons/SectionGlyph';
 import { HubGuideLinks } from '@/components/seo/HubGuideLinks';
 import { useProducts } from '@/hooks/useProducts';
+import { isTopupServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
 import { useThemeSettings } from '@/hooks/useThemeSettings';
 import type { PublicBlogPost, PublicFaqItem } from '@/lib/cms-api';
 import { backgroundLayer } from '@/lib/home-backgrounds';
@@ -55,6 +56,8 @@ export function CardonHomePage({
   const t = useT();
   const { products, loading } = useProducts();
   const { homeBackgrounds } = useThemeSettings();
+  const siteConfig = useSiteConfig();
+  const topupVisible = isTopupServiceVisible(siteConfig);
   const [query, setQuery] = useState('');
   const normalized = query.trim().toLowerCase();
   // Prefer SSR CMS hero: hook defaults always fill homeHeroBg, so `|| initial` never wins.
@@ -62,18 +65,25 @@ export function CardonHomePage({
 
   const gameProducts = products.filter((product) => product.homeService === 'GAME_CARD').slice(0, 8);
   const phoneProducts = products.filter((product) => product.homeService === 'PHONE_CARD').slice(0, 4);
-  const topupProducts = products.filter((product) => product.homeService === 'TOPUP').slice(0, 4);
+  const topupProducts = topupVisible
+    ? products.filter((product) => product.homeService === 'TOPUP').slice(0, 4)
+    : [];
   const matches = useMemo(() => {
     if (!normalized) return [];
     const shortcuts = [
       { label: t('nav.game'), href: '/the-game', hint: t('home.gameHint') },
       { label: t('nav.phone'), href: '/the-dien-thoai', hint: t('home.phoneHint') },
-      { label: t('nav.topup'), href: '/nap-cuoc', hint: t('home.topupHint') },
+      ...(topupVisible
+        ? [{ label: t('nav.topup'), href: '/nap-cuoc', hint: t('home.topupHint') }]
+        : []),
       { label: t('nav.data'), href: '/nap-data', hint: t('home.dataHint') },
       { label: t('nav.esim'), href: '/esim', hint: t('home.esimHint') },
     ].filter((item) => `${item.label} ${item.hint}`.toLowerCase().includes(normalized));
     const catalog = products
-      .filter((product) => product.name.toLowerCase().includes(normalized))
+      .filter((product) => {
+        if (!topupVisible && product.homeService === 'TOPUP') return false;
+        return product.name.toLowerCase().includes(normalized);
+      })
       .slice(0, 6)
       .map((product) => ({
         label: product.name,
@@ -81,7 +91,7 @@ export function CardonHomePage({
         hint: t('home.openPage'),
       }));
     return [...shortcuts, ...catalog];
-  }, [normalized, products, t]);
+  }, [normalized, products, t, topupVisible]);
 
   function onSearch(event: FormEvent) {
     event.preventDefault();
@@ -164,16 +174,20 @@ export function CardonHomePage({
             icon={<PhoneIcon />}
             tone="sky"
           />
-          <CategoryQuickTile
-            href="/nap-cuoc"
-            title={t('nav.topup')}
-            hint={t('home.allCarriers')}
-            icon={<TopupIcon />}
-            tone="emerald"
-          />
+          {topupVisible ? (
+            <CategoryQuickTile
+              href="/nap-cuoc"
+              title={t('nav.topup')}
+              hint={t('home.allCarriers')}
+              icon={<TopupIcon />}
+              tone="emerald"
+            />
+          ) : null}
         </div>
       </section>
-      <section className="hidden gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-4">
+      <section
+        className={`hidden gap-3 sm:grid sm:grid-cols-2 ${topupVisible ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}
+      >
         <CategoryCard
           title={t('nav.esim')}
           text={t('home.esimCard')}
@@ -205,17 +219,19 @@ export function CardonHomePage({
           size="auto 100%"
           wash="#e8f5ef"
         />
-        <CategoryCard
-          title={t('nav.topup')}
-          text={t('home.topupCard')}
-          href="/nap-cuoc"
-          action={t('home.topupNow')}
-          image={homeBackgrounds.homeCategoryTopupBg}
-          position="right center"
-          size="auto 100%"
-          wash="#e5f8f0"
-          tone="green"
-        />
+        {topupVisible ? (
+          <CategoryCard
+            title={t('nav.topup')}
+            text={t('home.topupCard')}
+            href="/nap-cuoc"
+            action={t('home.topupNow')}
+            image={homeBackgrounds.homeCategoryTopupBg}
+            position="right center"
+            size="auto 100%"
+            wash="#e5f8f0"
+            tone="green"
+          />
+        ) : null}
       </section>
 
       <section>
@@ -263,7 +279,7 @@ export function CardonHomePage({
         empty={t('home.emptyGame')}
         columns="grid-cols-4 gap-2 sm:grid-cols-4 xl:grid-cols-8"
       />
-      <section className="grid gap-6 lg:grid-cols-2 lg:gap-8">
+      <section className={`grid gap-6 ${topupVisible ? 'lg:grid-cols-2 lg:gap-8' : ''}`}>
         <LogoSection
           href="/the-dien-thoai"
           title={t('home.phoneTitle')}
@@ -273,16 +289,18 @@ export function CardonHomePage({
           empty={t('home.emptyPhone')}
           columns="grid-cols-4 gap-2"
         />
-        <LogoSection
-          href="/nap-cuoc"
-          title={t('home.topupTitle')}
-          icon={<TopupIcon />}
-          loading={loading}
-          products={topupProducts}
-          empty={t('home.emptyTopup')}
-          columns="grid-cols-4 gap-2"
-          badge="Nạp"
-        />
+        {topupVisible ? (
+          <LogoSection
+            href="/nap-cuoc"
+            title={t('home.topupTitle')}
+            icon={<TopupIcon />}
+            loading={loading}
+            products={topupProducts}
+            empty={t('home.emptyTopup')}
+            columns="grid-cols-4 gap-2"
+            badge="Nạp"
+          />
+        ) : null}
       </section>
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

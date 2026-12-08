@@ -73,7 +73,7 @@ function resolveHubHero(pathname: string, t: (key: MessageKey) => string): HubHe
 
 function HubHeroPoints({ points }: { points: HubHeroCopy['points'] }) {
   return (
-    <ul className="mt-4 grid max-w-md grid-cols-2 gap-2">
+    <ul className="mt-4 hidden max-w-md grid-cols-2 gap-2 md:grid">
       {points.map((item) => (
         <li
           key={item.title}
@@ -99,20 +99,17 @@ function CheckoutChromeInner({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      {/* Mobile: hide hub header banners (keep on md+). Home hero stays elsewhere. */}
-      <div className="hidden md:block">
-        <StorefrontHero
-          variant="hub"
-          backgroundUrl={homeBackgrounds[hub.backgroundKey]}
-          title={hub.title}
-          subtitle={hub.subtitle}
-          headingLevel="p"
-        >
-          <HubHeroPoints points={hub.points} />
-        </StorefrontHero>
-      </div>
-      {/* Same pull-up as home category row on desktop; tighter top on mobile without hero. */}
-      <div className="relative z-10 site-container mt-3 space-y-6 pb-6 md:mt-1 md:pb-8 lg:-mt-4">
+      {/* Mobile keeps title + short description; only the 4 feature pills stay desktop-only. */}
+      <StorefrontHero
+        variant="hub"
+        backgroundUrl={homeBackgrounds[hub.backgroundKey]}
+        title={hub.title}
+        subtitle={hub.subtitle}
+        headingLevel="p"
+      >
+        <HubHeroPoints points={hub.points} />
+      </StorefrontHero>
+      <div className="relative z-10 site-container mt-1 space-y-6 pb-6 md:pb-8 lg:-mt-4">
         {children}
       </div>
     </>
