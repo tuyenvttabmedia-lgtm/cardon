@@ -1,6 +1,12 @@
 import type { EInvoiceOrderRow } from '../repositories/einvoice.repository';
 import { EInvoiceLine, ResolvedEInvoiceSettings } from './einvoice-settings';
-import { EInvoiceOrderInput, EInvoiceSkipError } from './misa-invoice.builder';
+import {
+  EInvoiceBuyerInput,
+  EInvoiceOrderInput,
+  EInvoiceSkipError,
+  vietnamInvoiceDate,
+} from './misa-invoice.builder';
+import { isValidVnTaxCode, normalizeTaxCode } from './tax-code.util';
 
 export function resolveEInvoiceLine(
   variantType: string | null | undefined,
@@ -16,6 +22,49 @@ export function resolveEInvoiceLine(
     default:
       return null;
   }
+}
+
+/**
+ * InvDate = ngày chuyển giao hàng (NĐ 123/70): ưu tiên order event giao hàng,
+ * không dùng “hôm nay lúc cron chạy” nếu đơn giao hôm trước.
+ */
+export function resolveInvoiceDate(row: EInvoiceOrderRow, now: Date = new Date()): string {
+  const deliveredAt = row.orderEvents[0]?.createdAt ?? row.updatedAt ?? row.createdAt;
+  return vietnamInvoiceDate(deliveredAt ?? now);
+}
+
+function readInvoiceMetadata(row: EInvoiceOrderRow): Record<string, unknown> {
+  return (row.invoiceMetadata ?? {}) as Record<string, unknown>;
+}
+
+function readCompanyBuyer(row: EInvoiceOrderRow): EInvoiceBuyerInput {
+  const meta = readInvoiceMetadata(row);
+  const companyName = String(meta.companyName ?? '').trim();
+  const taxCode = normalizeTaxCode(String(meta.taxCode ?? ''));
+  const address = String(meta.address ?? '').trim();
+  if (!companyName || !taxCode || !address) {
+    throw new EInvoiceSkipError(
+      'INVALID_BUYER',
+      'Đơn yêu cầu HĐ công ty nhưng thiếu tên / MST / địa chỉ',
+    );
+  }
+  if (!isValidVnTaxCode(taxCode)) {
+    throw new EInvoiceSkipError('INVALID_TAX_CODE', `MST không hợp lệ: ${taxCode}`);
+  }
+  return {
+    kind: 'company',
+    legalName: companyName,
+    taxCode,
+    address,
+  };
+}
+
+/** Prefer checkout invoice email (company HĐ) over account/guest email for MISA ReceiverEmail. */
+function resolveReceiverEmail(row: EInvoiceOrderRow): string | null {
+  const meta = readInvoiceMetadata(row);
+  const invoiceEmail = String(meta.invoiceEmail ?? '').trim().toLowerCase();
+  if (invoiceEmail) return invoiceEmail;
+  return row.guestEmail ?? row.user?.email ?? null;
 }
 
 export function mapOrderToInvoiceInput(
@@ -50,10 +99,16 @@ export function mapOrderToInvoiceInput(
       quantity: item.quantity,
     };
   });
+
+  const buyer: EInvoiceBuyerInput = row.invoiceRequired
+    ? readCompanyBuyer(row)
+    : { kind: 'consumer' };
+
   return {
     orderId: row.id,
     orderCode: row.orderCode,
-    receiverEmail: row.guestEmail ?? row.user?.email ?? null,
+    receiverEmail: resolveReceiverEmail(row),
+    buyer,
     items,
   };
 }

@@ -247,9 +247,9 @@ export default function EInvoiceSettingsPage() {
             </div>
           </div>
           <p className="text-xs text-slate-500">
-            Tên hàng hóa để trống = giống bảng kê “HĐ đầu ra bán lẻ” (vd. “Mã thẻ Viettel 100.000VND”). Có thể đặt mẫu riêng
-            cho từng nhóm với {'{product}'}, {'{variant}'}, {'{face}'}. Thuế suất áp dụng theo ngày hóa đơn: hết ngày “Áp dụng
-            đến” sẽ tự chuyển sang “Sau đó”.
+            Tên hàng hóa để trống: thẻ giống bảng kê “HĐ đầu ra bán lẻ”; nạp cước luôn giống hóa đơn đầu vào NCC (mã VTET_CNH,
+            tên “Nạp tiền điện thoại trả trước Viettel_CNHN”, ĐVT VND, số lượng = mệnh giá). Có thể đặt mẫu tên riêng với{' '}
+            {'{product}'}, {'{variant}'}, {'{face}'}. Thuế suất theo ngày hóa đơn: hết “Áp dụng đến” sẽ chuyển sang “Sau đó”.
           </p>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">

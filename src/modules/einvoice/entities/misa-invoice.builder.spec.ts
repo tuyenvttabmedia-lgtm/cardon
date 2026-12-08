@@ -11,6 +11,7 @@ import {
   invoiceGoodsName,
   sanitizeInvoiceText,
   splitInvoiceLine,
+  splitTopupInvoiceLine,
   vietnamInvoiceDate,
 } from './misa-invoice.builder';
 import { classifyMisaError, einvoiceBackoffMs } from './misa-error.classifier';
@@ -91,7 +92,42 @@ describe('splitInvoiceLine', () => {
   });
 });
 
+describe('splitTopupInvoiceLine', () => {
+  it('matches supplier style: face 20.000 VND @10% sell 20.000', () => {
+    const r = splitTopupInvoiceLine(20_000, 1, 20_000, 10);
+    expect(r.quantity).toBe(20_000);
+    expect(r.amountWithoutVat).toBe(18_182);
+    expect(r.vatAmount).toBe(1_818);
+    expect(r.amount).toBe(20_000);
+    expect(r.unitPriceExclVat).toBe(0.9091);
+  });
+});
+
 describe('buildMisaInvoice', () => {
+  it('builds a company buyer invoice with MST fields', () => {
+    const built = buildMisaInvoice(
+      {
+        orderId: 'id',
+        orderCode: 'CO-CTY',
+        receiverEmail: 'ketoan@cty.vn',
+        buyer: {
+          kind: 'company',
+          legalName: 'Công ty TNHH Demo',
+          taxCode: '0111555889',
+          address: 'Hà Nội',
+        },
+        items: [item({})],
+      },
+      settings,
+      '2026-12-08',
+    );
+    expect(built.invoice.BuyerLegalName).toBe('Công ty TNHH Demo');
+    expect(built.invoice.BuyerTaxCode).toBe('0111555889');
+    expect(built.invoice.BuyerAddress).toBe('Hà Nội');
+    expect(built.invoice.BuyerFullName).toBeUndefined();
+    expect(built.invoice.ReceiverName).toBe('Công ty TNHH Demo');
+  });
+
   it('builds a consumer invoice with mixed tax rates', () => {
     const built = buildMisaInvoice(
       {
@@ -176,6 +212,54 @@ describe('goods names', () => {
     expect(invoiceGoodsName(item({ productSlug: 'unknown', variantName: 'Nạp Viettel 50K' }), '')).toBe(
       'Nạp Viettel 50K',
     );
+  });
+
+  it('topup: prepaid phone topup wording by carrier (supplier invoice style)', () => {
+    expect(
+      invoiceGoodsName(item({ line: 'TOPUP', productSlug: 'viettel-topup', variantName: 'NạpViettel 20k' }), ''),
+    ).toBe('Nạp tiền điện thoại trả trước Viettel_CNHN');
+    expect(
+      invoiceGoodsName(item({ line: 'TOPUP', productSlug: 'vinaphone-topup', variantName: 'PopupVina 20k' }), ''),
+    ).toBe('Nạp tiền điện thoại trả trước Vinaphone_CNHN');
+    expect(
+      invoiceGoodsName(item({ line: 'TOPUP', productSlug: 'mobifone-topup', variantName: 'PopupMobi 20k' }), ''),
+    ).toBe('Nạp tiền điện thoại trả trước Mobifone_CNHN');
+  });
+
+  it('topup line mirrors supplier input invoice fields', () => {
+    const built = buildMisaInvoice(
+      {
+        orderId: 'id',
+        orderCode: 'CO-TOPUP',
+        receiverEmail: null,
+        items: [
+          item({
+            line: 'TOPUP',
+            sku: 'NAPVIETTEL_20K',
+            productSlug: 'viettel-topup',
+            productName: 'Nạp Viettel',
+            variantName: 'NạpViettel 20k',
+            faceValue: 20_000,
+            unitPriceInclVat: 20_000,
+            quantity: 1,
+          }),
+        ],
+      },
+      settings,
+      '2026-12-08',
+    );
+    const line = built.invoice.OriginalInvoiceDetail[0];
+    expect(line).toMatchObject({
+      ItemCode: 'VTET_CNH',
+      ItemName: 'Nạp tiền điện thoại trả trước Viettel_CNHN',
+      UnitName: 'VND',
+      Quantity: 20_000,
+      UnitPrice: 0.9091,
+      AmountWithoutVAT: 18_182,
+      VATAmount: 1_818,
+    });
+    expect(built.invoice.OptionUserDefined.UnitPriceDecimalDigits).toBe('5');
+    expect(built.totals.amount).toBe(20_000);
   });
 
   it('eSIM: product - variant', () => {

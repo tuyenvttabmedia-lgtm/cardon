@@ -87,7 +87,8 @@ export const DEFAULT_EINVOICE_LINES: Record<EInvoiceLine, EInvoiceLineConfig> = 
     vatRatePct: 10,
     vatRateUntil: '',
     vatRateAfterPct: 10,
-    unitName: 'Lần',
+    /** Builder always uses VND + face quantity for TOPUP (supplier invoice style). */
+    unitName: 'VND',
     goodsNameTemplate: '',
   },
   DATA: {

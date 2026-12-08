@@ -102,11 +102,24 @@ export class OrderService {
     }
 
     if (dto.invoiceRequired) {
-      if (!dto.companyName || !dto.taxCode || !dto.address) {
+      if (
+        !dto.companyName?.trim() ||
+        !dto.taxCode?.trim() ||
+        !dto.address?.trim() ||
+        !dto.invoiceEmail?.trim()
+      ) {
         throw new BadRequestException(
-          'companyName, taxCode, and address are required when invoiceRequired is true',
+          'companyName, taxCode, address, and invoiceEmail are required when invoiceRequired is true',
         );
       }
+      const taxCode = dto.taxCode.trim().replace(/\s+/g, '');
+      if (!/^\d{10}(-\d{3})?$/.test(taxCode)) {
+        throw new BadRequestException('taxCode must be a valid Vietnam MST (10 digits or 10-3 branch)');
+      }
+      dto.taxCode = taxCode;
+      dto.companyName = dto.companyName.trim();
+      dto.address = dto.address.trim();
+      dto.invoiceEmail = dto.invoiceEmail.trim().toLowerCase();
     }
 
     const idemKey = checkoutIdempotencyKey?.trim() || undefined;
@@ -194,6 +207,7 @@ export class OrderService {
           companyName: dto.companyName,
           taxCode: dto.taxCode,
           address: dto.address,
+          invoiceEmail: dto.invoiceEmail,
         }
       : {};
 

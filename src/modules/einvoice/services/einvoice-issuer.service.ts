@@ -8,7 +8,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { ResolvedEInvoiceSettings, missingCredentialFields } from '../entities/einvoice-settings';
-import { mapOrderToInvoiceInput } from '../entities/einvoice-order.mapper';
+import { mapOrderToInvoiceInput, resolveInvoiceDate } from '../entities/einvoice-order.mapper';
 import {
   EINVOICE_MAX_ATTEMPTS,
   blockingHint,
@@ -20,7 +20,6 @@ import {
   EInvoiceSkipError,
   MisaInvoiceData,
   buildMisaInvoice,
-  vietnamInvoiceDate,
 } from '../entities/misa-invoice.builder';
 import { MisaApiError, MisaMeinvoiceClient, MisaPublishItemResult } from '../providers/misa-meinvoice.client';
 import { EInvoiceOrderRow, EInvoiceRepository } from '../repositories/einvoice.repository';
@@ -119,9 +118,8 @@ export class EInvoiceIssuerService {
   private async scan(settings: ResolvedEInvoiceSettings): Promise<number> {
     const orders = await this.repository.findEligibleOrders(new Date(settings.startFrom!), SCAN_LIMIT);
     let created = 0;
-    const invDate = vietnamInvoiceDate();
     for (const order of orders) {
-      const doc = await this.createDocumentForOrder(order, settings, invDate, settings.dryRun);
+      const doc = await this.createDocumentForOrder(order, settings, settings.dryRun);
       if (doc) created++;
     }
     return created;
@@ -130,10 +128,10 @@ export class EInvoiceIssuerService {
   private async createDocumentForOrder(
     order: EInvoiceOrderRow,
     settings: ResolvedEInvoiceSettings,
-    invDate: string,
     dryRun: boolean,
   ) {
     try {
+      const invDate = resolveInvoiceDate(order);
       const built = buildMisaInvoice(mapOrderToInvoiceInput(order, settings), settings, invDate);
       return await this.repository.createDocument({
         orderId: order.id,
@@ -166,10 +164,9 @@ export class EInvoiceIssuerService {
     };
   }
 
-  /** Rebuilds each payload with today's date and the current tax rates, then publishes one MISA request. */
+  /** Rebuilds each payload with delivery InvDate and current tax rates, then publishes one MISA request. */
   private async publishDocuments(settings: ResolvedEInvoiceSettings, docs: EInvoiceDocument[]) {
     const counts = { issued: 0, retried: 0, review: 0 };
-    const invDate = vietnamInvoiceDate();
     const ready: Array<{ doc: EInvoiceDocument; invoice: MisaInvoiceData }> = [];
 
     for (const doc of docs) {
@@ -180,6 +177,7 @@ export class EInvoiceIssuerService {
         continue;
       }
       try {
+        const invDate = resolveInvoiceDate(order);
         const built = buildMisaInvoice(mapOrderToInvoiceInput(order, settings), settings, invDate);
         await this.repository.update(doc.id, {
           payload: built.invoice as unknown as Prisma.InputJsonValue,
@@ -379,7 +377,11 @@ export class EInvoiceIssuerService {
     const order = await this.repository.findOrderForInvoice(found.id);
     if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
     try {
-      const built = buildMisaInvoice(mapOrderToInvoiceInput(order, settings), settings, vietnamInvoiceDate());
+      const built = buildMisaInvoice(
+        mapOrderToInvoiceInput(order, settings),
+        settings,
+        resolveInvoiceDate(order),
+      );
       return { ok: true as const, invoice: built.invoice, totals: built.totals };
     } catch (error) {
       if (error instanceof EInvoiceSkipError) {
@@ -407,11 +409,8 @@ export class EInvoiceIssuerService {
     ) {
       throw new BadRequestException('Chỉ xuất cho đơn bán lẻ đã thanh toán và đã giao xong');
     }
-    if (meta.invoiceRequired) {
-      throw new BadRequestException('Đơn yêu cầu hóa đơn công ty — xuất thủ công trên MISA');
-    }
     const settings = await this.settingsService.resolve();
-    const doc = await this.createDocumentForOrder(order, settings, vietnamInvoiceDate(), false);
+    const doc = await this.createDocumentForOrder(order, settings, false);
     return doc ?? this.repository.findByOrderId(found.id);
   }
 

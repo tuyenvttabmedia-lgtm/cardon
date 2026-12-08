@@ -9,11 +9,15 @@ function orderRow(overrides: Record<string, unknown> = {}) {
   return {
     id: ORDER_ID,
     orderCode: 'CO100',
-    createdAt: new Date(),
+    createdAt: new Date('2026-12-08T02:00:00Z'),
+    updatedAt: new Date('2026-12-08T02:05:00Z'),
     guestEmail: 'khach@example.com',
     chargeCurrency: null,
     sellAmount: new Prisma.Decimal(99000),
+    invoiceRequired: false,
+    invoiceMetadata: {},
     user: null,
+    orderEvents: [{ createdAt: new Date('2026-12-08T02:05:00Z'), eventType: 'CARD_DELIVERED' }],
     orderItems: [
       {
         quantity: 1,

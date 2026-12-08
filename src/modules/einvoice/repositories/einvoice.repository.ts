@@ -10,13 +10,24 @@ import { PrismaService } from '../../../database/prisma.service';
 import { EXCLUDE_ADMIN_TEST_ORDERS } from '../../order/entities/commercial-order.where';
 import { ACTIVE_ORDER_WHERE } from '../../order/entities/order.constants';
 
+const DELIVERY_EVENT_TYPES = [
+  'CARD_DELIVERED',
+  'TOPUP_SUCCESS',
+  'DATA_SUCCESS',
+  'ORDER_DELIVERED',
+  'PROVIDER_SUCCESS',
+] as const;
+
 export const EINVOICE_ORDER_SELECT = {
   id: true,
   orderCode: true,
   createdAt: true,
+  updatedAt: true,
   guestEmail: true,
   chargeCurrency: true,
   sellAmount: true,
+  invoiceRequired: true,
+  invoiceMetadata: true,
   user: { select: { email: true } },
   orderItems: {
     orderBy: { createdAt: 'asc' },
@@ -35,11 +46,17 @@ export const EINVOICE_ORDER_SELECT = {
       esimQuote: { select: { providerMode: true } },
     },
   },
+  orderEvents: {
+    where: { eventType: { in: [...DELIVERY_EVENT_TYPES] } },
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: { createdAt: true, eventType: true },
+  },
 } satisfies Prisma.OrderSelect;
 
 export type EInvoiceOrderRow = Prisma.OrderGetPayload<{ select: typeof EINVOICE_ORDER_SELECT }>;
 
-/** Retail orders that are paid and delivered. Agent, admin-test and company-invoice orders stay out. */
+/** Retail orders that are paid and delivered. Agent / admin-test stay out; company invoices are included. */
 export function eligibleOrderWhere(startFrom: Date): Prisma.OrderWhereInput {
   return {
     AND: [
@@ -50,7 +67,6 @@ export function eligibleOrderWhere(startFrom: Date): Prisma.OrderWhereInput {
         agentId: null,
         paymentStatus: OrderPaymentStatus.PAID,
         fulfillmentStatus: FulfillmentStatus.COMPLETED,
-        invoiceRequired: false,
         createdAt: { gte: startFrom },
         einvoiceDocument: { is: null },
       },
