@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { AccountOrderExpanded } from '@/components/account/AccountOrderExpanded';
-import { isDataServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
+import { isDataServiceVisible, isTopupServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
 import { ListPagination } from '@/components/ui/ListPagination';
 import { accountApi } from '@/services/api-client';
 import type { AccountOrder } from '@/types/api';
@@ -13,10 +13,15 @@ import { paymentStatusLabel, resolveCustomerOrderStatusLabel } from '@/lib/order
 type OrderTypeFilter = 'all' | 'CARD' | 'TOPUP' | 'DATA' | 'ESIM';
 type OrderStatusFilter = 'all' | 'processing' | 'completed';
 
-const TYPE_FILTERS: Array<{ id: OrderTypeFilter; label: string; requiresData?: boolean }> = [
+const TYPE_FILTERS: Array<{
+  id: OrderTypeFilter;
+  label: string;
+  requiresData?: boolean;
+  requiresTopup?: boolean;
+}> = [
   { id: 'all', label: 'Tất cả' },
   { id: 'CARD', label: 'Mua thẻ' },
-  { id: 'TOPUP', label: 'Nạp cước' },
+  { id: 'TOPUP', label: 'Nạp cước', requiresTopup: true },
   { id: 'DATA', label: 'Nạp Data', requiresData: true },
   { id: 'ESIM', label: 'eSIM du lịch' },
 ];
@@ -69,9 +74,11 @@ export default function AccountOrdersPage() {
 
   const visibleFilters = useMemo(
     () =>
-      TYPE_FILTERS.filter(
-        (item) => !item.requiresData || isDataServiceVisible(siteConfig),
-      ),
+      TYPE_FILTERS.filter((item) => {
+        if (item.requiresData && !isDataServiceVisible(siteConfig)) return false;
+        if (item.requiresTopup && !isTopupServiceVisible(siteConfig)) return false;
+        return true;
+      }),
     [siteConfig],
   );
 

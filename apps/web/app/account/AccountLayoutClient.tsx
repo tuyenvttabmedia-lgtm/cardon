@@ -7,7 +7,7 @@ import { WrongRetailPortalNotice } from '@/components/auth/WrongRetailPortalNoti
 import { useBarePath, useT } from '@/components/i18n/LocaleProvider';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { useAuth } from '@/hooks/useAuth';
-import { isDataServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
+import { isDataServiceVisible, isTopupServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
 import { ACCOUNT_NAV_LINKS, isAccountNavActive } from '@/lib/account-nav';
 import { ACCOUNT_PATHS, isAccountPath } from '@/lib/account-routes';
 import { isRetailCustomerRole } from '@/lib/retail-auth';
@@ -19,9 +19,11 @@ export function AccountLayoutClient({ children }: { children: React.ReactNode })
   const router = useRouter();
   const { user, isAuthenticated, loading, logout } = useAuth();
   const siteConfig = useSiteConfig();
-  const links = ACCOUNT_NAV_LINKS.filter(
-    (item) => !item.requiresData || isDataServiceVisible(siteConfig),
-  );
+  const links = ACCOUNT_NAV_LINKS.filter((item) => {
+    if (item.requiresData && !isDataServiceVisible(siteConfig)) return false;
+    if (item.requiresTopup && !isTopupServiceVisible(siteConfig)) return false;
+    return true;
+  });
   const wrongPortal = Boolean(user && !isRetailCustomerRole(user.role));
   const activeHref =
     links.find((l) => isAccountNavActive(pathname, l.href))?.href ?? ACCOUNT_PATHS.profile;

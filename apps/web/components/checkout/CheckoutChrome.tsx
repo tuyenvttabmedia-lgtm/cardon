@@ -99,9 +99,10 @@ function CheckoutChromeInner({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      {/* Mobile keeps title + short description; only the 4 feature pills stay desktop-only. */}
+      {/* Mobile: title + subtitle only (no photo). Desktop: full hub hero + feature pills. */}
       <StorefrontHero
         variant="hub"
+        hideBackgroundOnMobile
         backgroundUrl={homeBackgrounds[hub.backgroundKey]}
         title={hub.title}
         subtitle={hub.subtitle}

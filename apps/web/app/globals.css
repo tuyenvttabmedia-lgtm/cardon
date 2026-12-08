@@ -127,6 +127,17 @@ body {
     .home-hero-banner > .site-container {
       padding-top: 1.25rem;
     }
+
+    /* Purchase hubs: drop photo + spacer on mobile; keep title/subtitle only. */
+    .home-hero-banner--no-mobile-bg > .home-hero-spacer,
+    .home-hero-banner--no-mobile-bg .home-hero-media {
+      display: none;
+    }
+
+    .home-hero-banner--no-mobile-bg > .site-container {
+      padding-top: 0.75rem;
+      padding-bottom: 0.25rem;
+    }
   }
 
   /*

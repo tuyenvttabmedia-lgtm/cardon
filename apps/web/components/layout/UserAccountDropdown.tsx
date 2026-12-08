@@ -4,17 +4,22 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ACCOUNT_PATHS } from '@/lib/account-routes';
 import { useAuth } from '@/hooks/useAuth';
-import { isDataServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
+import { isDataServiceVisible, isTopupServiceVisible, useSiteConfig } from '@/hooks/useSiteConfig';
 import { useT } from '@/components/i18n/LocaleProvider';
 import type { MessageKey } from '@/lib/i18n/messages';
 
-const MENU: Array<{ href: string; label: MessageKey; requiresData?: boolean }> = [
+const MENU: Array<{
+  href: string;
+  label: MessageKey;
+  requiresData?: boolean;
+  requiresTopup?: boolean;
+}> = [
   { href: ACCOUNT_PATHS.profile, label: 'account.profile' },
   { href: ACCOUNT_PATHS.orders, label: 'account.orders' },
   { href: ACCOUNT_PATHS.gameCards, label: 'account.gameCards' },
   { href: ACCOUNT_PATHS.phoneCards, label: 'account.phoneCards' },
   { href: ACCOUNT_PATHS.esim, label: 'account.esim' },
-  { href: ACCOUNT_PATHS.topups, label: 'account.topups' },
+  { href: ACCOUNT_PATHS.topups, label: 'account.topups', requiresTopup: true },
   { href: ACCOUNT_PATHS.data, label: 'account.data', requiresData: true },
   { href: ACCOUNT_PATHS.password, label: 'account.password' },
 ];
@@ -40,9 +45,11 @@ export function UserAccountDropdown() {
 
   const displayName = user.fullName || user.username || user.email;
   const initial = displayName.charAt(0).toUpperCase();
-  const menuItems = MENU.filter(
-    (item) => !('requiresData' in item && item.requiresData) || isDataServiceVisible(siteConfig),
-  );
+  const menuItems = MENU.filter((item) => {
+    if (item.requiresData && !isDataServiceVisible(siteConfig)) return false;
+    if (item.requiresTopup && !isTopupServiceVisible(siteConfig)) return false;
+    return true;
+  });
 
   return (
     <div className="relative hidden sm:block" ref={ref}>
