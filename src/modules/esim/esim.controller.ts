@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -43,10 +44,20 @@ export class EsimController {
     private readonly topupCheckout: EsimTopupCheckoutService,
   ) {}
 
-  /** Public eSIM offers for storefront browse. Does not place an order. */
+  /** Public eSIM offers for storefront browse. Does not place an order. Default view=shelf (lean). */
   @Get('offers')
-  offers(@Query('locale') locale?: string) {
-    return this.catalog.listStorefront(locale);
+  offers(@Query('locale') locale?: string, @Query('view') view?: string) {
+    return this.catalog.listStorefront(locale, view === 'full' ? 'full' : 'shelf');
+  }
+
+  /** One full offer + lean same-country siblings for detail pages. */
+  @Get('offers/:slug')
+  async offerBySlug(@Param('slug') slug: string, @Query('locale') locale?: string) {
+    const found = await this.catalog.getStorefrontOffer(slug, locale);
+    if (!found) {
+      throw new NotFoundException('eSIM offer not found');
+    }
+    return found;
   }
 
   /** Server-side price. The browser cannot supply the FX rate or the charge amount. */

@@ -4,7 +4,9 @@ import { Suspense } from 'react';
 import { EsimPageSkeleton } from '@/components/esim/EsimCatalogClient';
 import { EsimCountryPlans } from '@/components/esim/EsimCountryPlans';
 import { readRequestLocale } from '@/lib/i18n/request-locale';
-import { listEsimPreviewOffers } from '@/lib/esim-offers';
+import { listEsimPreviewOffers, offersForCountry } from '@/lib/esim-offers';
+
+export const revalidate = 90;
 
 export async function generateMetadata({
   params,
@@ -31,9 +33,9 @@ async function PlansLoader({ iso }: { iso: string }) {
     );
   }
   const code = iso.toUpperCase();
-  const matched = result.offers.some((offer) => offer.countryIso.toUpperCase() === code);
-  if (!matched) notFound();
-  return <EsimCountryPlans iso={code} offers={result.offers} salesOpen={result.salesOpen} />;
+  const countryOffers = offersForCountry(result.offers, code);
+  if (countryOffers.length === 0) notFound();
+  return <EsimCountryPlans iso={code} offers={countryOffers} salesOpen={result.salesOpen} />;
 }
 
 export default async function EsimCountryPage({

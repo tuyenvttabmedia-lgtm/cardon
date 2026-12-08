@@ -7,6 +7,8 @@ import { listEsimPreviewOffers } from '@/lib/esim-offers';
 
 import { localizedMetadata } from '@/lib/seo';
 
+export const revalidate = 90;
+
 export function generateMetadata(): Promise<Metadata> {
   return localizedMetadata({
     title: 'Điểm đến eSIM',
