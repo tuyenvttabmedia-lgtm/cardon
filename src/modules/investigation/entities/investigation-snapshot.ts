@@ -3,6 +3,10 @@ import {
   InvestigationReconcileFieldStatus,
   PaymentGatewayCode,
 } from '@prisma/client';
+import {
+  buildProcessingJournal,
+  productCategoryLabel,
+} from './investigation-processing-journal';
 import { RECONCILE_FIELD_KEYS, type ReconcileFieldKey } from './investigation.constants';
 import { readMegapayMerchantTrxId, readMegapayTransactionId } from './megapay-ids';
 
@@ -36,6 +40,7 @@ export type SnapshotOrder = {
   paymentGateway: string | null;
   paymentMethodCode: string | null;
   createdAt: Date | string;
+  updatedAt?: Date | string | null;
   orderItems?: Array<{
     quantity: number;
     unitPrice: Decimalish;
@@ -45,6 +50,17 @@ export type SnapshotOrder = {
       type: string;
       product: { name: string; homeService: string | null } | null;
     } | null;
+    cardRecords?: Array<{
+      status: string;
+      createdAt: Date | string;
+      firstViewedAt?: Date | string | null;
+      pinFirstViewedAt?: Date | string | null;
+    }>;
+  }>;
+  orderEvents?: Array<{
+    eventType: string;
+    message?: string | null;
+    createdAt: Date | string;
   }>;
   providerTransactions?: Array<{
     id: string;
@@ -105,14 +121,20 @@ export function buildCaseSnapshot(input: {
   order: SnapshotOrder;
   payment: SnapshotPayment;
 }) {
-  const items = (input.order.orderItems ?? []).map((it) => ({
-    sku: it.variant?.sku ?? null,
-    name: it.variant?.name ?? it.variant?.product?.name ?? null,
-    productType: it.variant?.type ?? null,
-    homeService: it.variant?.product?.homeService ?? null,
-    quantity: it.quantity,
-    unitPrice: money(it.unitPrice),
-  }));
+  const items = (input.order.orderItems ?? []).map((it) => {
+    const homeService = it.variant?.product?.homeService ?? null;
+    const productType = it.variant?.type ?? null;
+    return {
+      sku: it.variant?.sku ?? null,
+      name: it.variant?.name ?? it.variant?.product?.name ?? null,
+      productType,
+      homeService,
+      categoryLabel: productCategoryLabel({ homeService, productType }),
+      quantity: it.quantity,
+      unitPrice: money(it.unitPrice),
+      cardsIssued: (it.cardRecords ?? []).length,
+    };
+  });
 
   const providers = (input.order.providerTransactions ?? []).map((pt) => ({
     id: pt.id,
@@ -126,6 +148,30 @@ export function buildCaseSnapshot(input: {
     createdAt: iso(pt.createdAt),
   }));
 
+  const journal = buildProcessingJournal({
+    orderCode: input.order.orderCode,
+    createdAt: input.order.createdAt,
+    updatedAt: input.order.updatedAt,
+    paymentStatus: input.order.paymentStatus,
+    fulfillmentStatus: input.order.fulfillmentStatus,
+    paidAt: input.payment.paidAt,
+    orderEvents: input.order.orderEvents,
+    providerTransactions: (input.order.providerTransactions ?? []).map((pt) => ({
+      status: pt.status,
+      action: pt.action,
+      providerName: pt.provider?.name ?? null,
+      providerCode: pt.provider?.code ?? null,
+      createdAt: pt.createdAt,
+    })),
+    items: (input.order.orderItems ?? []).map((it) => ({
+      quantity: it.quantity,
+      variantType: it.variant?.type ?? null,
+      homeService: it.variant?.product?.homeService ?? null,
+      name: it.variant?.name ?? it.variant?.product?.name ?? null,
+      cardRecords: it.cardRecords,
+    })),
+  });
+
   return {
     generatedAt: new Date().toISOString(),
     caseCode: input.caseCode,
@@ -133,6 +179,8 @@ export function buildCaseSnapshot(input: {
     counterpartyName: input.counterpartyName,
     counterpartyRequestCode: input.counterpartyRequestCode,
     reason: input.reason,
+    purpose:
+      'Xác nhận đơn hàng CardOn đã thanh toán và đã giao sản phẩm thẻ điện tử; sản phẩm số đã phát hành nên không thể thu hồi.',
     order: {
       id: input.order.id,
       orderCode: input.order.orderCode,
@@ -147,6 +195,10 @@ export function buildCaseSnapshot(input: {
       paymentMethodCode: input.order.paymentMethodCode,
       createdAt: iso(input.order.createdAt),
       items,
+      delivered: journal.delivered,
+      cardsIssued: journal.cardsIssued,
+      productSummary: journal.productSummary,
+      processingJournal: journal.events,
       // Facts only — never claim "delivered / non-refundable" from payment alone.
       providerAttempts: providers,
     },
@@ -173,6 +225,8 @@ export function buildCaseSnapshot(input: {
       paymentVsFulfillment:
         'Payment success does not equal delivery success. Fulfillment is tracked separately.',
       secretsExcluded: 'Card PIN, eSIM QR/activation credentials and gateway secrets are excluded.',
+      nonRefundableDigital:
+        'Digital card / topup products already issued cannot be recalled or reversed by CardOn.',
     },
   };
 }

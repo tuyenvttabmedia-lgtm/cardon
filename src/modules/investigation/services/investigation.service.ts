@@ -376,7 +376,33 @@ export class InvestigationService {
         : InvestigationReportKind.GATEWAY_REPORT);
 
     const versionNo = await this.repo.nextVersionNo(row.id);
-    const snapshot = row.caseSnapshot as Record<string, unknown>;
+    const locked = row.caseSnapshot as Record<string, unknown>;
+    const primary = row.caseOrders[0];
+
+    // Refresh delivery journal from live order (PIN never loaded). Locked payment/order ids stay.
+    let snapshot = locked;
+    if (primary?.order && primary?.payment) {
+      const fresh = buildCaseSnapshot({
+        caseCode: row.code,
+        channel: row.channel,
+        counterpartyName: row.counterpartyName,
+        counterpartyRequestCode: row.counterpartyRequestCode,
+        reason: row.reason,
+        order: primary.order,
+        payment: primary.payment,
+      });
+      snapshot = {
+        ...locked,
+        purpose: fresh.purpose,
+        generatedAt: fresh.generatedAt,
+        order: {
+          ...((locked.order as Record<string, unknown>) ?? {}),
+          ...fresh.order,
+        },
+        policyNotes: fresh.policyNotes,
+      };
+    }
+
     const reconcileFields = row.reconcileFields.map((f) => ({
       fieldKey: f.fieldKey,
       cardonValue: f.cardonValue,
@@ -384,6 +410,13 @@ export class InvestigationService {
       bankValue: f.bankValue,
       status: f.status,
       staffNote: f.staffNote,
+    }));
+
+    const caseJournal = (row.statusEvents ?? []).map((ev) => ({
+      at: ev.createdAt.toISOString(),
+      text: [ev.fromStatus ? `${ev.fromStatus} → ${ev.toStatus}` : ev.toStatus, ev.note]
+        .filter(Boolean)
+        .join(' · '),
     }));
 
     const stored = await this.pdf.renderAndStore({
@@ -398,7 +431,9 @@ export class InvestigationService {
         counterpartyRequestCode: row.counterpartyRequestCode,
         reason: row.reason,
         requestType: row.requestType,
+        counterpartyRequestBody: row.counterpartyRequestBody,
       },
+      caseJournal,
     });
 
     const version = await this.repo.createReportVersion({
@@ -408,6 +443,7 @@ export class InvestigationService {
       reportSnapshot: {
         ...snapshot,
         reconcileFields,
+        caseJournal,
         versionNo,
         kind,
         note: dto.note ?? null,
