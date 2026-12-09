@@ -291,7 +291,9 @@ export default function OrderDetailPage() {
                 void adminApi
                   .createInvestigationFromOrder(params.id, {
                     channel: 'MEGAPAY',
-                    counterpartyName: 'MegaPay',
+                    counterpartyName: 'MegaPay / EPAY',
+                    requestType: 'FRAUD_CHECK',
+                    // reason + nội dung: API điền mẫu EPAY cố định nếu bỏ trống
                   })
                   .then((created) => router.push(`/investigations/${created.code}`))
                   .catch((e) => {

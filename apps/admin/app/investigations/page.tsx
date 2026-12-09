@@ -9,6 +9,10 @@ import { Button, Input, Select } from '@/components/ui/Form';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Table, TableEmpty, TableSkeleton, TBody, TD, TH, THead, TR } from '@/components/ui/Table';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  buildMegapayEpayRequestBody,
+  MEGAPAY_EPAY_DEFAULT_REASON,
+} from '@/lib/investigation-templates';
 import { vi } from '@/lib/i18n/vi';
 import { formatDateTime, formatVnd } from '@/lib/utils';
 import { adminApi, ApiClientError } from '@/services/api-client';
@@ -106,9 +110,16 @@ function InvestigationsClient() {
         orderId: p.orderId,
         paymentId: p.id,
         channel: 'MEGAPAY',
-        // reason + nội dung yêu cầu: API tự điền mẫu EPAY/NH khiếu nại gian lận
         counterpartyName: p.gateway === 'MEGAPAY' ? 'MegaPay / EPAY' : p.gateway,
         requestType: 'FRAUD_CHECK',
+        reason: MEGAPAY_EPAY_DEFAULT_REASON,
+        counterpartyRequestBody: buildMegapayEpayRequestBody({
+          merchantTrxId: p.merchantTrxId ?? p.paymentReference,
+          transactionId: p.megapayTransactionId ?? p.gatewayTransactionId,
+          orderCode: p.order.orderCode,
+          amount: p.amount,
+          currency: p.currency ?? 'VND',
+        }),
       });
       router.push(`/investigations/${created.code}`);
     } catch (e) {
@@ -129,6 +140,10 @@ function InvestigationsClient() {
 
       <Card className="space-y-3 p-4">
         <p className="text-sm font-medium text-slate-800">Tìm giao dịch để tạo hồ sơ</p>
+        <p className="text-xs text-slate-500">
+          Tạo hồ sơ MegaPay sẽ tự điền mẫu cố định: lý do khiếu nại gian lận + nội dung yêu cầu
+          EPAY (kèm Merchant trx Id / Transaction ID / mã đơn / số tiền). Không cần gõ tay.
+        </p>
         <div className="flex flex-wrap gap-2">
           <Input
             className="min-w-[240px] flex-1"
