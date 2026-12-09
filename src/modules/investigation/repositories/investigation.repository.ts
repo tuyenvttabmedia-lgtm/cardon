@@ -504,4 +504,12 @@ export class InvestigationRepository {
   }) {
     return this.prisma.investigationSendRecord.create({ data });
   }
+
+  /** Ordered delete: send rows first (Restrict→version), then case cascades the rest. */
+  deleteCase(id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.investigationSendRecord.deleteMany({ where: { caseId: id } });
+      await tx.investigationCase.delete({ where: { id } });
+    });
+  }
 }

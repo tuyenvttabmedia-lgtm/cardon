@@ -1,16 +1,17 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
   Post,
   Query,
   Res,
-  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { createReadStream } from 'node:fs';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Permissions } from '../../../common/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -116,6 +117,14 @@ export class InvestigationAdminController {
     return this.service.cancel(idOrCode, user.id, body?.note);
   }
 
+  /** Hard-delete DRAFT or CANCELLED only. Opened cases must be cancelled first. */
+  @Delete(':idOrCode')
+  @Permissions(INVESTIGATION_PERMISSIONS.WRITE)
+  remove(@CurrentUser() user: AuthenticatedUser, @Param('idOrCode') idOrCode: string) {
+    this.service.assertNotSupportForbidden(user.role);
+    return this.service.deleteCase(idOrCode, user.id);
+  }
+
   @Post(':idOrCode/reconcile/recompute')
   @Permissions(INVESTIGATION_PERMISSIONS.WRITE)
   recompute(@CurrentUser() user: AuthenticatedUser, @Param('idOrCode') idOrCode: string) {
@@ -156,22 +165,25 @@ export class InvestigationAdminController {
     return this.service.createReportVersion(idOrCode, user.id, dto);
   }
 
+  /**
+   * Bypass ResponseInterceptor JSON wrap — same pattern as e-invoice PDF.
+   * `@Res()` without passthrough sends raw bytes so Acrobat can open the file.
+   */
   @Get(':idOrCode/reports/:versionId/download')
   @Permissions(INVESTIGATION_PERMISSIONS.EXPORT)
   async downloadReport(
     @CurrentUser() user: AuthenticatedUser,
     @Param('idOrCode') idOrCode: string,
     @Param('versionId') versionId: string,
-    @Res({ passthrough: true }) res: Response,
+    @Res() res: Response,
   ) {
     this.service.assertNotSupportForbidden(user.role);
     const opened = await this.service.openReportDownload(idOrCode, versionId);
-    res.set({
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${opened.fileName}"`,
-      'X-Content-SHA256': opened.sha256,
-    });
-    return new StreamableFile(opened.stream);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${opened.fileName}"`);
+    res.setHeader('X-Content-SHA256', opened.sha256);
+    // Re-open stream in case caller already consumed; prefer absolute path pipe.
+    createReadStream(opened.absolutePath).pipe(res);
   }
 
   @Post(':idOrCode/send')
