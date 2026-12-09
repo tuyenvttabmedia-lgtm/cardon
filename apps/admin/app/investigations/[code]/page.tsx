@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { RequireAnyPermission } from '@/components/layout/AdminShell';
 import { Badge, Card, ErrorMessage, statusTone } from '@/components/ui/Display';
@@ -32,6 +32,7 @@ export default function InvestigationDetailPage() {
 function DetailClient() {
   const params = useParams<{ code: string }>();
   const code = params.code;
+  const router = useRouter();
   const { can } = useAuth();
   const [data, setData] = useState<InvestigationCaseDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -497,43 +498,90 @@ function DetailClient() {
             ) : null}
           </Card>
 
-          {can('investigation.write') &&
-          data.status !== 'COMPLETED' &&
-          data.status !== 'CANCELLED' ? (
-            <Card className="flex flex-wrap items-end gap-2 p-4">
-              <label className="text-sm">
-                Kết thúc
-                <Select value={completeOutcome} onChange={(e) => setCompleteOutcome(e.target.value)}>
-                  <option value="ACCEPTED">ACCEPTED</option>
-                  <option value="REJECTED">REJECTED</option>
-                  <option value="WITHDRAWN">WITHDRAWN</option>
-                  <option value="OTHER">OTHER</option>
-                </Select>
-              </label>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  void run(() =>
-                    adminApi.completeInvestigation(data.code, { outcome: completeOutcome }),
-                  )
-                }
-              >
-                Đóng hồ sơ
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() =>
-                  void run(() =>
-                    adminApi.transitionInvestigation(data.code, {
-                      toStatus: 'CANCELLED',
-                      note: 'Cancelled from UI',
-                    }),
-                  )
-                }
-              >
-                Hủy
-              </Button>
+          {can('investigation.write') ? (
+            <Card className="space-y-3 p-4">
+              <p className="text-sm text-slate-600">
+                <strong>Hủy</strong> = đóng hồ sơ (giữ lịch sử, status CANCELLED).{' '}
+                <strong>Xóa</strong> = xóa hẳn khỏi DB (chỉ DRAFT hoặc đã Hủy).
+              </p>
+              <div className="flex flex-wrap items-end gap-2">
+                {data.status !== 'COMPLETED' && data.status !== 'CANCELLED' ? (
+                  <>
+                    <label className="text-sm">
+                      Kết thúc
+                      <Select
+                        value={completeOutcome}
+                        onChange={(e) => setCompleteOutcome(e.target.value)}
+                      >
+                        <option value="ACCEPTED">ACCEPTED</option>
+                        <option value="REJECTED">REJECTED</option>
+                        <option value="WITHDRAWN">WITHDRAWN</option>
+                        <option value="OTHER">OTHER</option>
+                      </Select>
+                    </label>
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        void run(() =>
+                          adminApi.completeInvestigation(data.code, {
+                            outcome: completeOutcome,
+                          }),
+                        )
+                      }
+                    >
+                      Đóng hồ sơ
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            'Hủy hồ sơ này? Hồ sơ chuyển CANCELLED và vẫn giữ lịch sử/PDF.',
+                          )
+                        ) {
+                          return;
+                        }
+                        void run(() =>
+                          adminApi.cancelInvestigation(data.code, {
+                            note: 'Cancelled from UI',
+                          }),
+                        );
+                      }}
+                    >
+                      Hủy hồ sơ
+                    </Button>
+                  </>
+                ) : null}
+                {(data.status === 'DRAFT' || data.status === 'CANCELLED') && (
+                  <Button
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          `Xóa hẳn ${data.code}? Thao tác không hoàn tác.`,
+                        )
+                      ) {
+                        return;
+                      }
+                      setBusy(true);
+                      setError(null);
+                      void adminApi
+                        .deleteInvestigation(data.code)
+                        .then(() => router.push('/investigations'))
+                        .catch((e) => {
+                          setError(
+                            e instanceof ApiClientError ? e.message : vi.app.requestFailed,
+                          );
+                        })
+                        .finally(() => setBusy(false));
+                    }}
+                  >
+                    Xóa hồ sơ
+                  </Button>
+                )}
+              </div>
             </Card>
           ) : null}
 

@@ -25,6 +25,10 @@ import {
   readMegapayMerchantTrxId,
   readMegapayTransactionId,
 } from '../entities/megapay-ids';
+import {
+  buildMegapayEpayRequestBody,
+  MEGAPAY_EPAY_DEFAULT_REASON,
+} from '../entities/investigation-templates';
 import { InvestigationRepository } from '../repositories/investigation.repository';
 import { InvestigationPdfService } from './investigation-pdf.service';
 import type {
@@ -99,18 +103,33 @@ export class InvestigationService {
       // Allow create but keep channel explicit — staff may still investigate MegaPay-adjacent refs later.
     }
 
+    const merchantTrxId = readMegapayMerchantTrxId(payment);
+    const transactionId = readMegapayTransactionId(payment);
+    const defaultBody = buildMegapayEpayRequestBody({
+      merchantTrxId,
+      transactionId,
+      orderCode: order.orderCode,
+      amount: payment.amount?.toString?.() ?? String(payment.amount ?? ''),
+      currency: payment.currency ?? 'VND',
+    });
     const year = new Date().getFullYear();
     const code = await this.repo.nextCaseCode(year);
     const created = await this.repo.createCase({
       code,
       channel,
-      requestType: dto.requestType ?? InvestigationRequestType.TRANSACTION_QUERY,
+      requestType:
+        dto.requestType ??
+        (channel === InvestigationChannel.MEGAPAY
+          ? InvestigationRequestType.FRAUD_CHECK
+          : InvestigationRequestType.TRANSACTION_QUERY),
       counterpartyName:
         dto.counterpartyName ??
-        (channel === InvestigationChannel.MEGAPAY ? 'MegaPay' : dto.bankName ?? ''),
+        (channel === InvestigationChannel.MEGAPAY ? 'MegaPay / EPAY' : dto.bankName ?? ''),
       counterpartyRequestCode: dto.counterpartyRequestCode ?? '',
-      counterpartyRequestBody: dto.counterpartyRequestBody ?? '',
-      reason: dto.reason ?? '',
+      counterpartyRequestBody: dto.counterpartyRequestBody?.trim()
+        ? dto.counterpartyRequestBody
+        : defaultBody,
+      reason: dto.reason?.trim() ? dto.reason : MEGAPAY_EPAY_DEFAULT_REASON,
       receivedAt: dto.receivedAt ? new Date(dto.receivedAt) : null,
       dueAt: dto.dueAt ? new Date(dto.dueAt) : null,
       bankName: dto.bankName ?? '',
@@ -251,10 +270,37 @@ export class InvestigationService {
   }
 
   async cancel(idOrCode: string, userId: string, note?: string) {
-    return this.transition(idOrCode, userId, {
-      toStatus: InvestigationStatus.CANCELLED,
-      note: note ?? 'Cancelled',
-    });
+    const row = await this.findCase(idOrCode);
+    if (row.status === InvestigationStatus.CANCELLED) {
+      return this.enrichCase(row);
+    }
+    if (row.status === InvestigationStatus.COMPLETED) {
+      throw new BadRequestException('Completed case cannot be cancelled — use delete only if DRAFT/CANCELLED');
+    }
+    return this.enrichCase(
+      await this.transition(idOrCode, userId, {
+        toStatus: InvestigationStatus.CANCELLED,
+        note: note ?? 'Cancelled by staff (hồ sơ hủy, vẫn giữ lịch sử)',
+      }),
+    );
+  }
+
+  /**
+   * Hard delete only DRAFT or CANCELLED. Opened/sent cases must be cancelled first.
+   * Cancel ≠ delete: cancel keeps audit trail; delete removes rows.
+   */
+  async deleteCase(idOrCode: string, _userId: string) {
+    const row = await this.findCase(idOrCode);
+    if (
+      row.status !== InvestigationStatus.DRAFT &&
+      row.status !== InvestigationStatus.CANCELLED
+    ) {
+      throw new BadRequestException(
+        'Chỉ xóa được hồ sơ DRAFT hoặc CANCELLED. Hồ sơ đang xử lý hãy bấm Hủy trước.',
+      );
+    }
+    await this.repo.deleteCase(row.id);
+    return { deleted: true, code: row.code, id: row.id };
   }
 
   async recomputeReconcile(idOrCode: string) {

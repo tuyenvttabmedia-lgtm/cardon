@@ -106,7 +106,9 @@ function InvestigationsClient() {
         orderId: p.orderId,
         paymentId: p.id,
         channel: 'MEGAPAY',
-        counterpartyName: p.gateway === 'MEGAPAY' ? 'MegaPay' : p.gateway,
+        // reason + nội dung yêu cầu: API tự điền mẫu EPAY/NH khiếu nại gian lận
+        counterpartyName: p.gateway === 'MEGAPAY' ? 'MegaPay / EPAY' : p.gateway,
+        requestType: 'FRAUD_CHECK',
       });
       router.push(`/investigations/${created.code}`);
     } catch (e) {

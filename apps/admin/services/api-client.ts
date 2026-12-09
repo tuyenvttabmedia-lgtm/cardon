@@ -852,6 +852,18 @@ export const adminApi = {
       { method: 'POST', body },
     );
   },
+  cancelInvestigation(idOrCode: string, body: { note?: string } = {}) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}/cancel`,
+      { method: 'POST', body },
+    );
+  },
+  deleteInvestigation(idOrCode: string) {
+    return apiRequest<{ deleted: boolean; code: string; id: string }>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}`,
+      { method: 'DELETE' },
+    );
+  },
   createInvestigationReport(idOrCode: string, body: { kind?: string; note?: string } = {}) {
     return apiRequest<{
       version: { id: string; versionNo: number; kind: string; sha256: string };
@@ -877,10 +889,23 @@ export const adminApi = {
       }
       throw new ApiClientError(message, response.status);
     }
-    const url = URL.createObjectURL(await response.blob());
+    const contentType = response.headers.get('content-type') ?? '';
+    const blob = await response.blob();
+    if (!contentType.includes('pdf') && !fileName.toLowerCase().endsWith('.pdf')) {
+      throw new ApiClientError('Phản hồi không phải PDF — thử tạo lại bản báo cáo', response.status);
+    }
+    // Detect interceptor JSON wrap (corrupted download)
+    const head = await blob.slice(0, 16).text();
+    if (head.trimStart().startsWith('{') || head.trimStart().startsWith('<')) {
+      throw new ApiClientError(
+        'File PDF bị bọc JSON/HTML — deploy API mới hoặc tạo lại PDF',
+        response.status,
+      );
+    }
+    const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = fileName;
+    a.download = fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   },
