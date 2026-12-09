@@ -3,8 +3,14 @@ import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import PDFDocument from 'pdfkit';
 import { InvestigationChannel, InvestigationReportKind } from '@prisma/client';
+
+/** Lazy require — top-level `import 'pdfkit'` pulls ESM fontkit and breaks Jest AppModule graph scans. */
+function createPdfDocument(options?: PDFKit.PDFDocumentOptions): PDFKit.PDFDocument {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const PDFDocument = require('pdfkit') as typeof import('pdfkit');
+  return new PDFDocument(options);
+}
 
 const THEME = {
   ink: '#0f172a',
@@ -103,7 +109,7 @@ export class InvestigationPdfService {
     const pdfStorageKey = join('investigations', input.caseCode, fileName).replace(/\\/g, '/');
 
     await new Promise<void>((resolve, reject) => {
-      const doc = new PDFDocument({
+      const doc = createPdfDocument({
         size: 'A4',
         margins: { top: 48, bottom: 56, left: 48, right: 48 },
         info: {
