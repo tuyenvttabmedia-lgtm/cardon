@@ -12,6 +12,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY prisma ./prisma
 COPY src ./src
+COPY assets ./assets
 COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 RUN npx prisma generate
 RUN npm run build
@@ -24,6 +25,7 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/prisma ./prisma
+COPY --from=build /app/assets ./assets
 COPY --from=build /app/package.json ./package.json
 COPY docker/entrypoint-api.sh /entrypoint.sh
 COPY docker/scripts ./docker/scripts

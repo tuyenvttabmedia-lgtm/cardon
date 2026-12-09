@@ -786,6 +786,148 @@ export const adminApi = {
       method: 'DELETE',
     });
   },
+
+  // —— Tra soát (investigation) ——
+  listInvestigations(params: Record<string, string | number | undefined> = {}) {
+    const q = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') q.set(k, String(v));
+    });
+    return apiRequest<{ items: import('@/types/investigation').InvestigationListItem[]; total: number }>(
+      `/admin/investigations?${q}`,
+    );
+  },
+  lookupInvestigationPayments(q: string) {
+    return apiRequest<import('@/types/investigation').InvestigationLookupPayment[]>(
+      `/admin/investigations/lookup?q=${encodeURIComponent(q)}`,
+    );
+  },
+  getInvestigation(idOrCode: string) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}`,
+    );
+  },
+  createInvestigation(body: import('@/types/investigation').CreateInvestigationBody) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      '/admin/investigations',
+      { method: 'POST', body },
+    );
+  },
+  createInvestigationFromOrder(
+    orderId: string,
+    body: import('@/types/investigation').CreateInvestigationFromOrderBody = {},
+  ) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/orders/${orderId}/investigations`,
+      { method: 'POST', body },
+    );
+  },
+  patchInvestigationDraft(
+    idOrCode: string,
+    body: import('@/types/investigation').PatchInvestigationDraftBody,
+  ) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}`,
+      { method: 'PATCH', body },
+    );
+  },
+  openInvestigation(idOrCode: string) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}/open`,
+      { method: 'POST' },
+    );
+  },
+  transitionInvestigation(
+    idOrCode: string,
+    body: { toStatus: string; note?: string; outcome?: string },
+  ) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}/transition`,
+      { method: 'POST', body },
+    );
+  },
+  completeInvestigation(idOrCode: string, body: { outcome: string; note?: string }) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}/complete`,
+      { method: 'POST', body },
+    );
+  },
+  createInvestigationReport(idOrCode: string, body: { kind?: string; note?: string } = {}) {
+    return apiRequest<{
+      version: { id: string; versionNo: number; kind: string; sha256: string };
+      case: import('@/types/investigation').InvestigationCaseDetail;
+    }>(`/admin/investigations/${encodeURIComponent(idOrCode)}/reports`, {
+      method: 'POST',
+      body,
+    });
+  },
+  async downloadInvestigationReport(idOrCode: string, versionId: string, fileName: string) {
+    const token = getAccessToken();
+    const response = await fetch(
+      `${getApiBaseUrl()}/admin/investigations/${encodeURIComponent(idOrCode)}/reports/${versionId}/download`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    );
+    if (!response.ok) {
+      let message = 'Không tải được PDF tra soát';
+      try {
+        const body = (await response.json()) as { message?: string };
+        if (body?.message) message = body.message;
+      } catch {
+        // keep default
+      }
+      throw new ApiClientError(message, response.status);
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
+  recordInvestigationSend(
+    idOrCode: string,
+    body: {
+      versionId: string;
+      recipient: string;
+      channel?: string;
+      note?: string;
+      counterpartyRequestCode?: string;
+    },
+  ) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}/send`,
+      { method: 'POST', body },
+    );
+  },
+  addInvestigationBankEvidence(
+    idOrCode: string,
+    body: {
+      kind: 'GATEWAY_CAPTURE' | 'BANK_STATEMENT';
+      rawPayload: Record<string, unknown>;
+      sourceLabel: string;
+      normalized?: Record<string, unknown>;
+    },
+  ) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}/bank-evidence`,
+      { method: 'POST', body },
+    );
+  },
+  patchInvestigationReconcile(
+    idOrCode: string,
+    body: { fieldKey: string; staffNote?: string; bankValue?: string | null },
+  ) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}/reconcile`,
+      { method: 'PATCH', body },
+    );
+  },
+  recomputeInvestigationReconcile(idOrCode: string) {
+    return apiRequest<import('@/types/investigation').InvestigationCaseDetail>(
+      `/admin/investigations/${encodeURIComponent(idOrCode)}/reconcile/recompute`,
+      { method: 'POST' },
+    );
+  },
 };
 
 export const productAdminApi = {
