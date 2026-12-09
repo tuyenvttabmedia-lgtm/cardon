@@ -9,6 +9,10 @@ import { Button, Input, Select, Textarea } from '@/components/ui/Form';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/Table';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  buildMegapayEpayRequestBody,
+  MEGAPAY_EPAY_DEFAULT_REASON,
+} from '@/lib/investigation-templates';
 import { vi } from '@/lib/i18n/vi';
 import { formatDateTime, formatVnd } from '@/lib/utils';
 import { adminApi, ApiClientError } from '@/services/api-client';
@@ -129,7 +133,45 @@ function DetailClient() {
 
           {data.status === 'DRAFT' && can('investigation.write') ? (
             <Card className="space-y-3 p-4">
-              <p className="font-medium text-slate-900">Nháp — chỉnh trước khi khóa</p>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="font-medium text-slate-900">Nháp — chỉnh trước khi khóa</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Lý do + nội dung yêu cầu dùng mẫu EPAY cố định (đã điền sẵn). Chỉ cần bổ sung
+                    mã yêu cầu đối tác nếu có, rồi khóa hồ sơ.
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    const pay = data.caseOrders[0]?.payment;
+                    const ord = data.caseOrders[0]?.order;
+                    setDraft((d) => ({
+                      ...d,
+                      channel: 'MEGAPAY',
+                      counterpartyName: d.counterpartyName?.trim()
+                        ? d.counterpartyName
+                        : 'MegaPay / EPAY',
+                      reason: MEGAPAY_EPAY_DEFAULT_REASON,
+                      counterpartyRequestBody: buildMegapayEpayRequestBody({
+                        merchantTrxId:
+                          (pay as { merchantTrxId?: string | null } | undefined)?.merchantTrxId ??
+                          pay?.paymentReference,
+                        transactionId:
+                          (pay as { megapayTransactionId?: string | null } | undefined)
+                            ?.megapayTransactionId ?? pay?.gatewayTransactionId,
+                        orderCode: ord?.orderCode,
+                        amount: pay?.amount,
+                        currency: pay?.currency ?? 'VND',
+                      }),
+                    }));
+                  }}
+                >
+                  Điền mẫu EPAY
+                </Button>
+              </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-sm">
                   Kênh
@@ -154,16 +196,17 @@ function DetailClient() {
                   />
                 </label>
                 <label className="text-sm">
-                  Mã yêu cầu
+                  Mã yêu cầu (tuỳ chọn)
                   <Input
                     value={draft.counterpartyRequestCode}
                     onChange={(e) =>
                       setDraft((d) => ({ ...d, counterpartyRequestCode: e.target.value }))
                     }
+                    placeholder="Mã ticket EPAY / NH nếu có"
                   />
                 </label>
                 <label className="text-sm">
-                  Lý do
+                  Lý do (mẫu cố định)
                   <Input
                     value={draft.reason}
                     onChange={(e) => setDraft((d) => ({ ...d, reason: e.target.value }))}
@@ -189,9 +232,9 @@ function DetailClient() {
                 ) : null}
               </div>
               <label className="block text-sm">
-                Nội dung yêu cầu
+                Nội dung yêu cầu (mẫu EPAY + mã GD)
                 <Textarea
-                  rows={4}
+                  rows={7}
                   value={draft.counterpartyRequestBody}
                   onChange={(e) =>
                     setDraft((d) => ({ ...d, counterpartyRequestBody: e.target.value }))
