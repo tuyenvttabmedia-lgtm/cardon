@@ -41,6 +41,7 @@ export type NavIconName =
   | 'wallet'
   | 'credit-card'
   | 'refresh-ccw'
+  | 'search'
   | 'workflow'
   | 'truck'
   | 'headset'
@@ -176,6 +177,20 @@ export const NAV_ITEMS: NavItem[] = [
     match: 'prefix',
     badgeKey: 'refundNeedsAction',
     permissions: ['refund.request', 'refund.approve', 'refund.execute', 'refund.reconcile'],
+  },
+  {
+    href: '/investigations',
+    label: vi.nav.investigations,
+    group: 'finance',
+    icon: 'search',
+    match: 'prefix',
+    permissions: [
+      'investigation.read',
+      'investigation.write',
+      'investigation.export',
+      'investigation.send',
+    ],
+    visibleForRoles: ['ACCOUNTANT', 'ADMIN'],
   },
   // ĐẠI LÝ
   {

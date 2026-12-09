@@ -280,6 +280,29 @@ export default function OrderDetailPage() {
               )}
             </div>
           )}
+          {can('investigation.write') && detail ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={actionBusy}
+              onClick={() => {
+                setActionBusy(true);
+                setError(null);
+                void adminApi
+                  .createInvestigationFromOrder(params.id, {
+                    channel: 'MEGAPAY',
+                    counterpartyName: 'MegaPay',
+                  })
+                  .then((created) => router.push(`/investigations/${created.code}`))
+                  .catch((e) => {
+                    setError(e instanceof ApiClientError ? e.message : vi.app.requestFailed);
+                  })
+                  .finally(() => setActionBusy(false));
+              }}
+            >
+              Tạo hồ sơ tra soát
+            </Button>
+          ) : null}
         </div>
 
         {detail ? (

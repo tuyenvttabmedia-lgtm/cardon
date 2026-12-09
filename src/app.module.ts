@@ -48,6 +48,7 @@ import { WebhookDeliveryModule } from './modules/webhook-delivery/webhook-delive
 import { ApiObservabilityModule } from './modules/api-observability/api-observability.module';
 import { AdminAgentCenterModule } from './modules/admin-agent-center/admin-agent-center.module';
 import { EInvoiceModule } from './modules/einvoice/einvoice.module';
+import { InvestigationModule } from './modules/investigation/investigation.module';
 import { CorrelationIdMiddleware } from './modules/audit-log/middleware/correlation-id.middleware';
 import { QueueModule } from './queue/queue.module';
 import { WorkerHeartbeatService } from './queue/worker-heartbeat.service';
@@ -108,6 +109,7 @@ const workerProviders = shouldRegisterWorkers() ? [WorkerHeartbeatService] : [];
     WebhookDeliveryModule,
     ApiObservabilityModule,
     EInvoiceModule,
+    InvestigationModule,
   ],
   providers: [
     ...workerProviders,

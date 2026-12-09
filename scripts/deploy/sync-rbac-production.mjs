@@ -61,6 +61,10 @@ const PERMISSIONS = [
   { code: 'reconciliation.manage', description: 'Assign and resolve operations exceptions' },
   { code: 'operations.manage', description: 'Execute manual operations center actions' },
   { code: 'invoice.read', description: 'View invoice center (operations)' },
+  { code: 'investigation.read', description: 'View investigation (tra soát) cases' },
+  { code: 'investigation.write', description: 'Create and manage investigation cases' },
+  { code: 'investigation.export', description: 'Generate and download investigation PDF reports' },
+  { code: 'investigation.send', description: 'Record investigation report send to counterparty' },
 ];
 
 const ROLE_PERMISSION_MATRIX = {
@@ -101,6 +105,10 @@ const ROLE_PERMISSION_MATRIX = {
     'refund.approve',
     'refund.execute',
     'refund.reconcile',
+    'investigation.read',
+    'investigation.write',
+    'investigation.export',
+    'investigation.send',
   ],
   ADMIN: [
     'users.read',
@@ -148,6 +156,10 @@ const ROLE_PERMISSION_MATRIX = {
     'refund.request',
     'refund.approve',
     'refund.execute',
+    'investigation.read',
+    'investigation.write',
+    'investigation.export',
+    'investigation.send',
   ],
   SUPER_ADMIN: PERMISSIONS.map((p) => p.code),
 };

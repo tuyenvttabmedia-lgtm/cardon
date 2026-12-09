@@ -596,7 +596,9 @@ model User {
   agentInviteUsed         AgentInvite?                @relation("AgentInviteUsedBy")
   supportTickets          SupportTicket[]             @relation("SupportTicketCustomer")
   cardAccessLogs          CardAccessLog[]
-  contentPlans            ContentPlan[]
+  contentPlans                   ContentPlan[]
+  investigationCasesCreated      InvestigationCase[] @relation("InvestigationCreator")
+  investigationCasesAssigned     InvestigationCase[] @relation("InvestigationAssignee")
 
   @@index([deletedAt])
   @@map("users")
@@ -1308,8 +1310,9 @@ model Payment {
   order            Order            @relation("PaymentOrder", fields: [orderId], references: [id], onDelete: Restrict)
   orderAsActive    Order?           @relation("OrderActivePayment")
   fxRate           FxRate?          @relation(fields: [fxRateId], references: [id], onDelete: Restrict)
-  refundRequests   RefundRequest[]
-  paypalFeeMatches PaypalFeeMatch[]
+  refundRequests          RefundRequest[]
+  paypalFeeMatches        PaypalFeeMatch[]
+  investigationCaseOrders InvestigationCaseOrder[]
 
   @@index([orderId])
   @@index([paymentReference])
@@ -1545,8 +1548,9 @@ model Order {
   supportTickets       SupportTicket[]
   orderEvents          OrderEvent[]
   cardAccessLogs       CardAccessLog[]
-  refundRequests       RefundRequest[]
-  einvoiceDocument     EInvoiceDocument?
+  refundRequests         RefundRequest[]
+  einvoiceDocument       EInvoiceDocument?
+  investigationCaseOrders InvestigationCaseOrder[]
 
   @@unique([agentId, agentRequestId])
   @@index([orderCode])
@@ -2941,4 +2945,226 @@ model AiPromptTemplate {
 
   @@unique([key, version])
   @@map("ai_prompt_templates")
+}
+
+/// Tra soát — MegaPay-first case desk (≠ kỳ reconcile). Additive only; never mutates payments/fulfillment.
+enum InvestigationStatus {
+  DRAFT
+  OPEN
+  WAITING_DOCUMENTS
+  READY_FOR_SEND
+  SENT
+  WAITING_RESPONSE
+  COMPLETED
+  CANCELLED
+}
+
+enum InvestigationOutcome {
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+  OTHER
+}
+
+/// Primary counterparty channel. MEGAPAY is V1 default; BANK_TRANSFER prepared for company CK later.
+enum InvestigationChannel {
+  MEGAPAY
+  BANK_TRANSFER
+}
+
+enum InvestigationRequestType {
+  CHARGEBACK
+  TRANSACTION_QUERY
+  FRAUD_CHECK
+  OTHER
+}
+
+enum InvestigationReportKind {
+  GATEWAY_REPORT
+  BANK_REPORT
+  FULL_PACK
+}
+
+enum InvestigationReconcileFieldStatus {
+  MATCHED
+  MISMATCHED
+  MISSING
+  NEEDS_REVIEW
+  NOT_APPLICABLE
+}
+
+enum InvestigationBankEvidenceKind {
+  GATEWAY_CAPTURE
+  BANK_STATEMENT
+}
+
+model InvestigationCase {
+  id                     String                   @id @default(uuid()) @db.Uuid
+  code                   String                   @unique @db.VarChar(32)
+  status                 InvestigationStatus      @default(DRAFT)
+  outcome                InvestigationOutcome?
+  channel                InvestigationChannel     @default(MEGAPAY)
+  requestType            InvestigationRequestType @default(TRANSACTION_QUERY)
+  /// MegaPay ops ticket / bank request code depending on channel.
+  counterpartyName       String                   @default("") @map("counterparty_name") @db.VarChar(128)
+  counterpartyRequestCode String                  @default("") @map("counterparty_request_code") @db.VarChar(128)
+  counterpartyRequestBody String                  @default("") @map("counterparty_request_body") @db.Text
+  reason                 String                   @default("") @db.VarChar(512)
+  receivedAt             DateTime?                @map("received_at") @db.Timestamptz(6)
+  dueAt                  DateTime?                @map("due_at") @db.Timestamptz(6)
+  /// Bank branch fields (BANK_TRANSFER) — schema-ready; UI optional.
+  bankName               String                   @default("") @map("bank_name") @db.VarChar(128)
+  bankFtRef              String?                  @map("bank_ft_ref") @db.VarChar(128)
+  assigneeUserId         String?                  @map("assignee_user_id") @db.Uuid
+  createdByUserId        String                   @map("created_by_user_id") @db.Uuid
+  caseSnapshot           Json?                    @map("case_snapshot")
+  openedAt               DateTime?                @map("opened_at") @db.Timestamptz(6)
+  completedAt            DateTime?                @map("completed_at") @db.Timestamptz(6)
+  createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  assignee        User?                          @relation("InvestigationAssignee", fields: [assigneeUserId], references: [id], onDelete: SetNull)
+  createdBy       User                           @relation("InvestigationCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  caseOrders      InvestigationCaseOrder[]
+  reconcileFields InvestigationReconcileField[]
+  bankEvidence    InvestigationBankEvidence[]
+  reportVersions  InvestigationReportVersion[]
+  sendRecords     InvestigationSendRecord[]
+  statusEvents    InvestigationStatusEvent[]
+
+  @@index([status, dueAt])
+  @@index([channel, status])
+  @@index([assigneeUserId, status])
+  @@index([counterpartyRequestCode])
+  @@index([createdAt])
+  @@map("investigation_cases")
+}
+
+model InvestigationCaseOrder {
+  id        String   @id @default(uuid()) @db.Uuid
+  caseId    String   @map("case_id") @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  paymentId String   @map("payment_id") @db.Uuid
+  isPrimary Boolean  @default(true) @map("is_primary")
+  note      String?  @db.VarChar(512)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  case            InvestigationCase             @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  order           Order                         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  payment         Payment                       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  reconcileFields InvestigationReconcileField[]
+  bankEvidence    InvestigationBankEvidence[]
+
+  @@unique([caseId, orderId])
+  @@index([orderId])
+  @@index([paymentId])
+  @@map("investigation_case_orders")
+}
+
+model InvestigationReconcileField {
+  id            String                             @id @default(uuid()) @db.Uuid
+  caseId        String                             @map("case_id") @db.Uuid
+  caseOrderId   String                             @map("case_order_id") @db.Uuid
+  fieldKey      String                             @map("field_key") @db.VarChar(64)
+  cardonValue   String?                            @map("cardon_value") @db.VarChar(512)
+  gatewayValue  String?                            @map("gateway_value") @db.VarChar(512)
+  bankValue     String?                            @map("bank_value") @db.VarChar(512)
+  status        InvestigationReconcileFieldStatus  @default(NEEDS_REVIEW)
+  cardonSource  String?                            @map("cardon_source") @db.VarChar(128)
+  gatewaySource String?                            @map("gateway_source") @db.VarChar(128)
+  bankSource    String?                            @map("bank_source") @db.VarChar(128)
+  staffNote     String?                            @map("staff_note") @db.VarChar(1000)
+  computedAt    DateTime                           @map("computed_at") @db.Timestamptz(6)
+  updatedAt     DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  case      InvestigationCase      @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  caseOrder InvestigationCaseOrder @relation(fields: [caseOrderId], references: [id], onDelete: Cascade)
+
+  @@unique([caseOrderId, fieldKey])
+  @@index([caseId, status])
+  @@map("investigation_reconcile_fields")
+}
+
+/// Append-only bank / gateway statement evidence. Raw payload must not be updated after create.
+model InvestigationBankEvidence {
+  id                String                         @id @default(uuid()) @db.Uuid
+  caseId            String                         @map("case_id") @db.Uuid
+  caseOrderId       String                         @map("case_order_id") @db.Uuid
+  kind              InvestigationBankEvidenceKind
+  rawPayload        Json                           @map("raw_payload")
+  rawStorageKey     String?                        @map("raw_storage_key") @db.VarChar(512)
+  rawChecksum       String?                        @map("raw_checksum") @db.VarChar(128)
+  normalized        Json                           @default("{}")
+  sourceLabel       String                         @map("source_label") @db.VarChar(255)
+  collectedAt       DateTime                       @map("collected_at") @db.Timestamptz(6)
+  collectedByUserId String?                        @map("collected_by_user_id") @db.Uuid
+  verifiedByUserId  String?                        @map("verified_by_user_id") @db.Uuid
+  verifiedAt        DateTime?                      @map("verified_at") @db.Timestamptz(6)
+  createdAt         DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  case      InvestigationCase      @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  caseOrder InvestigationCaseOrder @relation(fields: [caseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, caseOrderId])
+  @@map("investigation_bank_evidence")
+}
+
+model InvestigationReportVersion {
+  id              String                   @id @default(uuid()) @db.Uuid
+  caseId          String                   @map("case_id") @db.Uuid
+  versionNo       Int                      @map("version_no")
+  kind            InvestigationReportKind  @default(GATEWAY_REPORT)
+  reportSnapshot  Json                     @map("report_snapshot")
+  pdfStorageKey   String                   @map("pdf_storage_key") @db.VarChar(512)
+  sha256          String                   @db.VarChar(128)
+  createdByUserId String                   @map("created_by_user_id") @db.Uuid
+  note            String?                  @db.VarChar(512)
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  case        InvestigationCase         @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  sendRecords InvestigationSendRecord[]
+
+  @@unique([caseId, versionNo])
+  @@map("investigation_report_versions")
+}
+
+model InvestigationSendRecord {
+  id                      String   @id @default(uuid()) @db.Uuid
+  caseId                  String   @map("case_id") @db.Uuid
+  versionId               String   @map("version_id") @db.Uuid
+  sentAt                  DateTime @map("sent_at") @db.Timestamptz(6)
+  sentByUserId            String   @map("sent_by_user_id") @db.Uuid
+  recipient               String   @db.VarChar(255)
+  channel                 String?  @db.VarChar(64)
+  counterpartyRequestCode String?  @map("counterparty_request_code") @db.VarChar(128)
+  note                    String?  @db.VarChar(1000)
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  case    InvestigationCase          @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  version InvestigationReportVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, sentAt])
+  @@map("investigation_send_records")
+}
+
+model InvestigationStatusEvent {
+  id              String              @id @default(uuid()) @db.Uuid
+  caseId          String              @map("case_id") @db.Uuid
+  fromStatus      InvestigationStatus? @map("from_status")
+  toStatus        InvestigationStatus @map("to_status")
+  note            String?             @db.VarChar(1000)
+  createdByUserId String?             @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  case InvestigationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+  @@map("investigation_status_events")
+}
+
+model InvestigationCodeCounter {
+  year      Int @id
+  lastValue Int @default(0) @map("last_value")
+
+  @@map("investigation_code_counters")
 }

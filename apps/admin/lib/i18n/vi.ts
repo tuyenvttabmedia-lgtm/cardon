@@ -46,6 +46,7 @@ export const vi = {
     orders: 'Đơn hàng',
     esimOps: 'Đơn hàng eSIM',
     refunds: 'Hoàn tiền',
+    investigations: 'Tra soát',
     payments: 'Thanh toán',
     products: 'Sản phẩm',
     customers: 'Khách hàng',

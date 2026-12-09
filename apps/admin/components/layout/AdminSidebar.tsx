@@ -66,6 +66,7 @@ const ICON_MAP: Record<NavIconName, ComponentType<LucideProps>> = {
   wallet: Wallet,
   'credit-card': CreditCard,
   'refresh-ccw': RefreshCcw,
+  search: Search,
   workflow: Workflow,
   truck: Truck,
   headset: Headset,
