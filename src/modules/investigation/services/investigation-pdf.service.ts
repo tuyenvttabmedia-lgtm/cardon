@@ -250,9 +250,9 @@ export class InvestigationPdfService {
 
     this.section(doc, 'Thanh toán');
     this.kv(doc, [
-      ['Payment reference', String(payment.paymentReference ?? '—')],
+      ['Merchant trx Id', String(payment.merchantTrxId ?? payment.paymentReference ?? '—')],
+      ['Transaction ID', String(payment.megapayTransactionId ?? payment.gatewayTransactionId ?? '—')],
       ['Cổng', String(payment.gateway ?? '—')],
-      ['Gateway txn', String(payment.gatewayTransactionId ?? '—')],
       ['Bank ref', String(payment.bankReference ?? payment.bankTransactionId ?? '—')],
       ['Số tiền', `${moneyVn(payment.amount as string)} ${payment.currency ?? 'VND'}`],
       ['Trạng thái payment', String(payment.status ?? '—')],

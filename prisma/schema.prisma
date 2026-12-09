@@ -3004,7 +3004,7 @@ model InvestigationCase {
   status                 InvestigationStatus      @default(DRAFT)
   outcome                InvestigationOutcome?
   channel                InvestigationChannel     @default(MEGAPAY)
-  requestType            InvestigationRequestType @default(TRANSACTION_QUERY)
+  requestType            InvestigationRequestType @default(TRANSACTION_QUERY) @map("request_type")
   /// MegaPay ops ticket / bank request code depending on channel.
   counterpartyName       String                   @default("") @map("counterparty_name") @db.VarChar(128)
   counterpartyRequestCode String                  @default("") @map("counterparty_request_code") @db.VarChar(128)
