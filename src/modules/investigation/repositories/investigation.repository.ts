@@ -27,6 +27,7 @@ const CASE_DETAIL_INCLUDE = {
           paymentGateway: true,
           paymentMethodCode: true,
           createdAt: true,
+          updatedAt: true,
           orderItems: {
             select: {
               quantity: true,
@@ -39,11 +40,29 @@ const CASE_DETAIL_INCLUDE = {
                   product: { select: { name: true, homeService: true } },
                 },
               },
+              // No encryptedSerial / encryptedPin — count + view timestamps only
+              cardRecords: {
+                select: {
+                  status: true,
+                  createdAt: true,
+                  firstViewedAt: true,
+                  pinFirstViewedAt: true,
+                },
+              },
+            },
+          },
+          orderEvents: {
+            orderBy: { createdAt: 'asc' as const },
+            take: 80,
+            select: {
+              eventType: true,
+              message: true,
+              createdAt: true,
             },
           },
           providerTransactions: {
-            orderBy: { createdAt: 'desc' as const },
-            take: 5,
+            orderBy: { createdAt: 'asc' as const },
+            take: 20,
             select: {
               id: true,
               requestId: true,
@@ -124,6 +143,7 @@ export class InvestigationRepository {
         paymentMethodCode: true,
         paymentId: true,
         createdAt: true,
+        updatedAt: true,
         payments: {
           where: { deletedAt: null },
           orderBy: { createdAt: 'desc' },
@@ -155,11 +175,28 @@ export class InvestigationRepository {
                 product: { select: { name: true, homeService: true } },
               },
             },
+            cardRecords: {
+              select: {
+                status: true,
+                createdAt: true,
+                firstViewedAt: true,
+                pinFirstViewedAt: true,
+              },
+            },
+          },
+        },
+        orderEvents: {
+          orderBy: { createdAt: 'asc' },
+          take: 80,
+          select: {
+            eventType: true,
+            message: true,
+            createdAt: true,
           },
         },
         providerTransactions: {
-          orderBy: { createdAt: 'desc' },
-          take: 5,
+          orderBy: { createdAt: 'asc' },
+          take: 20,
           select: {
             id: true,
             requestId: true,

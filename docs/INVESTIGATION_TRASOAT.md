@@ -7,7 +7,7 @@ Additive case desk for gateway / bank transaction queries. **Does not** mutate p
 | Phase | Content |
 |-------|---------|
 | A | Schema + desk: create/list/open/transition, CardOn↔MegaPay reconcile seed |
-| B | PDF versions (pdfkit + Noto Sans), download ≠ sent, send records |
+| B | PDF versions (pdfkit + Noto Sans), download ≠ sent, send records; GATEWAY_REPORT includes processing journal + delivery callout (no PIN); reconcile table only FULL_PACK / BANK |
 | C | Bank evidence upload + `BANK_TRANSFER` channel (UI optional; schema ready) |
 
 ## Permissions
