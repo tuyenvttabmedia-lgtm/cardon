@@ -21,6 +21,10 @@ import {
   buildCaseSnapshot,
   seedReconcileRows,
 } from '../entities/investigation-snapshot';
+import {
+  readMegapayMerchantTrxId,
+  readMegapayTransactionId,
+} from '../entities/megapay-ids';
 import { InvestigationRepository } from '../repositories/investigation.repository';
 import { InvestigationPdfService } from './investigation-pdf.service';
 import type {
@@ -43,8 +47,29 @@ export class InvestigationService {
     private readonly pdf: InvestigationPdfService,
   ) {}
 
-  lookup(q: string) {
-    return this.repo.lookupPayments(q);
+  async lookup(q: string) {
+    const rows = await this.repo.lookupPayments(q);
+    return rows.map((p) => {
+      const merchantTrxId = readMegapayMerchantTrxId(p);
+      const megapayTransactionId = readMegapayTransactionId(p);
+      return {
+        id: p.id,
+        paymentReference: p.paymentReference,
+        gateway: p.gateway,
+        gatewayTransactionId: p.gatewayTransactionId ?? megapayTransactionId,
+        bankReference: p.bankReference,
+        amount: p.amount,
+        currency: p.currency,
+        status: p.status,
+        paidAt: p.paidAt,
+        orderId: p.orderId,
+        order: p.order,
+        /** MegaPay Merchant trx Id (merTrxId) */
+        merchantTrxId,
+        /** MegaPay Transaction ID (trxId) — may live only in gateway_response */
+        megapayTransactionId,
+      };
+    });
   }
 
   list(query: ListInvestigationsQueryDto) {
@@ -60,7 +85,7 @@ export class InvestigationService {
 
   async get(idOrCode: string) {
     const row = await this.findCase(idOrCode);
-    return row;
+    return this.enrichCase(row);
   }
 
   async create(userId: string, dto: CreateInvestigationDto) {
@@ -104,7 +129,7 @@ export class InvestigationService {
       bankValues: dto.bankFtRef ? { bank_reference: dto.bankFtRef } : undefined,
     });
     await this.repo.replaceReconcileFields(created!.id, primary.id, rows);
-    return this.repo.findById(created!.id);
+    return this.enrichCase(await this.repo.findById(created!.id));
   }
 
   async createFromOrder(userId: string, orderId: string, dto: CreateInvestigationFromOrderDto) {
@@ -426,6 +451,24 @@ export class InvestigationService {
       /^[0-9a-f-]{36}$/i.test(idOrCode) ? await this.repo.findById(idOrCode) : null;
     const row = byId ?? (await this.repo.findByCode(idOrCode));
     if (!row) throw new NotFoundException('Investigation case not found');
+    return row;
+  }
+
+  /** Expose MegaPay Merchant trx Id / Transaction ID even when column gateway_transaction_id is empty. */
+  private enrichCase<T>(row: T): T {
+    if (!row || typeof row !== 'object') return row;
+    const caseOrders = (row as { caseOrders?: Array<{ payment?: Record<string, unknown> }> }).caseOrders;
+    if (!Array.isArray(caseOrders)) return row;
+    for (const co of caseOrders) {
+      if (!co?.payment) continue;
+      const merchantTrxId = readMegapayMerchantTrxId(co.payment as never);
+      const megapayTransactionId = readMegapayTransactionId(co.payment as never);
+      co.payment.merchantTrxId = merchantTrxId;
+      co.payment.megapayTransactionId = megapayTransactionId;
+      if (!co.payment.gatewayTransactionId && megapayTransactionId) {
+        co.payment.gatewayTransactionId = megapayTransactionId;
+      }
+    }
     return row;
   }
 }

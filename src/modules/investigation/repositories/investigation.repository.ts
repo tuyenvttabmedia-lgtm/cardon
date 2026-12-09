@@ -185,6 +185,9 @@ export class InvestigationRepository {
   lookupPayments(q: string) {
     const term = q.trim();
     if (!term) return Promise.resolve([]);
+    // MegaPay desk uses:
+    // - Merchant trx Id → payments.payment_reference (merTrxId)
+    // - Transaction ID  → often only gateway_response.trxId (column gateway_transaction_id may be null)
     return this.prisma.payment.findMany({
       where: {
         deletedAt: null,
@@ -194,6 +197,11 @@ export class InvestigationRepository {
           { bankReference: { contains: term, mode: 'insensitive' } },
           { bankTransactionId: { contains: term, mode: 'insensitive' } },
           { order: { orderCode: { contains: term, mode: 'insensitive' } } },
+          { gatewayResponse: { path: ['trxId'], string_contains: term } },
+          { gatewayResponse: { path: ['TrxId'], string_contains: term } },
+          { gatewayResponse: { path: ['transId'], string_contains: term } },
+          { gatewayResponse: { path: ['merTrxId'], string_contains: term } },
+          { gatewayResponse: { path: ['gatewayTransactionId'], string_contains: term } },
         ],
       },
       take: 20,
@@ -203,6 +211,7 @@ export class InvestigationRepository {
         paymentReference: true,
         gateway: true,
         gatewayTransactionId: true,
+        gatewayResponse: true,
         bankReference: true,
         amount: true,
         currency: true,

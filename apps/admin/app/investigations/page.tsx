@@ -130,7 +130,7 @@ function InvestigationsClient() {
         <div className="flex flex-wrap gap-2">
           <Input
             className="min-w-[240px] flex-1"
-            placeholder="Mã đơn / payment ref / MegaPay txn / FT…"
+            placeholder="Merchant trx Id (PAY-…) / Transaction ID (trxId) / mã đơn…"
             value={lookupQ}
             onChange={(e) => setLookupQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && void runLookup()}
@@ -145,7 +145,8 @@ function InvestigationsClient() {
               <THead>
                 <TR>
                   <TH>Đơn</TH>
-                  <TH>Payment ref</TH>
+                  <TH>Merchant trx Id</TH>
+                  <TH>Transaction ID</TH>
                   <TH>Cổng</TH>
                   <TH>Số tiền</TH>
                   <TH>TT</TH>
@@ -156,7 +157,12 @@ function InvestigationsClient() {
                 {lookup.map((p) => (
                   <TR key={p.id}>
                     <TD>{p.order.orderCode}</TD>
-                    <TD className="font-mono text-xs">{p.paymentReference}</TD>
+                    <TD className="font-mono text-xs">
+                      {p.merchantTrxId ?? p.paymentReference}
+                    </TD>
+                    <TD className="font-mono text-xs">
+                      {p.megapayTransactionId ?? p.gatewayTransactionId ?? '—'}
+                    </TD>
                     <TD>{p.gateway}</TD>
                     <TD>{formatVnd(p.amount)}</TD>
                     <TD>

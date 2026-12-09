@@ -51,6 +51,10 @@ export type InvestigationLookupPayment = {
     paymentStatus: string;
     fulfillmentStatus: string;
   };
+  /** MegaPay Merchant trx Id (merTrxId / PAY-…) */
+  merchantTrxId?: string | null;
+  /** MegaPay Transaction ID (trxId) */
+  megapayTransactionId?: string | null;
 };
 
 export type InvestigationReconcileField = {

@@ -245,8 +245,18 @@ function DetailClient() {
                     Payment: {primary.order.paymentStatus} · Fulfill:{' '}
                     {primary.order.fulfillmentStatus}
                   </p>
-                  <p>Ref: {primary.payment.paymentReference}</p>
-                  <p>Gateway txn: {primary.payment.gatewayTransactionId ?? '—'}</p>
+                  <p>
+                    Merchant trx Id:{' '}
+                    {(primary.payment as { merchantTrxId?: string | null }).merchantTrxId ??
+                      primary.payment.paymentReference}
+                  </p>
+                  <p>
+                    Transaction ID:{' '}
+                    {(primary.payment as { megapayTransactionId?: string | null })
+                      .megapayTransactionId ??
+                      primary.payment.gatewayTransactionId ??
+                      '—'}
+                  </p>
                   <p>
                     Số tiền: {formatVnd(primary.payment.amount)} {primary.payment.currency ?? 'VND'}
                   </p>

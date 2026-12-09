@@ -4,6 +4,7 @@ import {
   PaymentGatewayCode,
 } from '@prisma/client';
 import { RECONCILE_FIELD_KEYS, type ReconcileFieldKey } from './investigation.constants';
+import { readMegapayMerchantTrxId, readMegapayTransactionId } from './megapay-ids';
 
 type Decimalish = { toString(): string } | string | number | null | undefined;
 
@@ -74,15 +75,19 @@ export function sanitizeGatewayResponse(raw: unknown): Record<string, unknown> {
   const keep = [
     'resultCode',
     'resultMsg',
+    'resultCd',
     'transId',
     'transactionId',
     'merTrxId',
     'trxId',
+    'trxDt',
+    'trxTm',
     'amount',
     'currency',
     'payType',
     'status',
     'bankCode',
+    'bankId',
   ];
   const out: Record<string, unknown> = {};
   for (const key of keep) {
@@ -148,8 +153,13 @@ export function buildCaseSnapshot(input: {
     payment: {
       id: input.payment.id,
       paymentReference: input.payment.paymentReference,
+      /** MegaPay Merchant trx Id */
+      merchantTrxId: readMegapayMerchantTrxId(input.payment),
       gateway: input.payment.gateway,
-      gatewayTransactionId: input.payment.gatewayTransactionId,
+      gatewayTransactionId:
+        input.payment.gatewayTransactionId ?? readMegapayTransactionId(input.payment),
+      /** MegaPay Transaction ID (trxId) */
+      megapayTransactionId: readMegapayTransactionId(input.payment),
       bankTransactionId: input.payment.bankTransactionId,
       bankReference: input.payment.bankReference,
       amount: money(input.payment.amount),
@@ -203,6 +213,8 @@ export function seedReconcileRows(input: {
   const bank = input.bankValues ?? {};
   const amount = money(input.payment.amount);
   const paidAt = iso(input.payment.paidAt);
+  const merchantTrxId = readMegapayMerchantTrxId(input.payment);
+  const megapayTrxId = readMegapayTransactionId(input.payment);
 
   const values: Record<
     ReconcileFieldKey,
@@ -215,13 +227,13 @@ export function seedReconcileRows(input: {
       gatewayApplicable: false,
     },
     payment_reference: {
-      cardon: input.payment.paymentReference,
-      gateway: input.payment.paymentReference,
+      cardon: merchantTrxId ?? input.payment.paymentReference,
+      gateway: merchantTrxId ?? input.payment.paymentReference,
       bank: bank.payment_reference ?? null,
     },
     gateway_transaction_id: {
-      cardon: input.payment.gatewayTransactionId,
-      gateway: input.payment.gatewayTransactionId,
+      cardon: megapayTrxId ?? input.payment.gatewayTransactionId,
+      gateway: megapayTrxId ?? input.payment.gatewayTransactionId,
       bank: bank.gateway_transaction_id ?? null,
     },
     bank_reference: {
