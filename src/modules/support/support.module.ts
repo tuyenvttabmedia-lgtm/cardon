@@ -5,6 +5,8 @@ import { SupportAccountController } from './controllers/support-account.controll
 import { SupportAdminController } from './controllers/support-admin.controller';
 import { SupportAdminFilesController } from './controllers/support-admin-files.controller';
 import { SupportRepository } from './repositories/support.repository';
+import { SupportAutoCloseCronService } from './services/support-auto-close-cron.service';
+import { SupportAutoCloseService } from './services/support-auto-close.service';
 import { SupportService } from './services/support.service';
 import { SupportUploadService } from './services/support-upload.service';
 
@@ -15,7 +17,13 @@ import { SupportUploadService } from './services/support-upload.service';
     SupportAdminController,
     SupportAdminFilesController,
   ],
-  providers: [SupportRepository, SupportService, SupportUploadService],
-  exports: [SupportService],
+  providers: [
+    SupportRepository,
+    SupportService,
+    SupportUploadService,
+    SupportAutoCloseService,
+    SupportAutoCloseCronService,
+  ],
+  exports: [SupportService, SupportAutoCloseService],
 })
 export class SupportModule {}

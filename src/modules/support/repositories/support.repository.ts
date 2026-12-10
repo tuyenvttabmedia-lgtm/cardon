@@ -182,6 +182,63 @@ export class SupportRepository {
     });
   }
 
+  /**
+   * OPEN/PROCESSING tickets whose every message is older than cutoff
+   * (no activity from either side). Tickets with no messages also match
+   * when createdAt is before cutoff.
+   */
+  findIdleOpenTickets(cutoff: Date, take: number) {
+    return this.prisma.supportTicket.findMany({
+      where: {
+        status: {
+          in: [SupportTicketStatus.OPEN, SupportTicketStatus.PROCESSING],
+        },
+        createdAt: { lt: cutoff },
+        messages: {
+          every: { createdAt: { lt: cutoff } },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      take,
+      select: {
+        id: true,
+        ticketCode: true,
+        customerId: true,
+        subject: true,
+        status: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  autoCloseIdleTicket(ticketId: string, noteBody: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.supportTicket.findUnique({
+        where: { id: ticketId },
+        select: { id: true, status: true },
+      });
+      if (
+        !current ||
+        current.status === SupportTicketStatus.RESOLVED
+      ) {
+        return { closed: false as const };
+      }
+      await tx.supportTicketMessage.create({
+        data: {
+          ticketId,
+          authorType: SupportMessageAuthorType.STAFF,
+          authorId: null,
+          body: noteBody,
+        },
+      });
+      await tx.supportTicket.update({
+        where: { id: ticketId },
+        data: { status: SupportTicketStatus.RESOLVED },
+      });
+      return { closed: true as const };
+    });
+  }
+
   findCustomerOrder(orderId: string, customerId: string) {
     return this.prisma.order.findFirst({
       where: { id: orderId, userId: customerId, deletedAt: null },

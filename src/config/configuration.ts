@@ -65,6 +65,19 @@ export default () => ({
     supportOpenCap: parseInt(process.env.SUPPORT_OPEN_CAP ?? '5', 10),
   },
   /**
+   * Auto-close idle support tickets (OPEN/PROCESSING). Default OFF.
+   * Idle = no messages from customer or staff within idleDays.
+   */
+  supportAutoClose: {
+    enabled: process.env.SUPPORT_AUTO_CLOSE_ENABLED === 'true',
+    idleDays: parseInt(process.env.SUPPORT_AUTO_CLOSE_IDLE_DAYS ?? '14', 10),
+    intervalMs: parseInt(
+      process.env.SUPPORT_AUTO_CLOSE_INTERVAL_MS ?? String(6 * 60 * 60 * 1000),
+      10,
+    ),
+    batchSize: parseInt(process.env.SUPPORT_AUTO_CLOSE_BATCH ?? '50', 10),
+  },
+  /**
    * W3 Cloudflare Turnstile. Default OFF until secrets + FE site key are configured.
    * When enabled: fail-closed on missing secret, CF timeout/network/5xx, Redis replay errors.
    */
