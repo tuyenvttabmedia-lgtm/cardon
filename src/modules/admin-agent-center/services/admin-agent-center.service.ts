@@ -95,17 +95,32 @@ export class AdminAgentCenterService {
       this.prisma.agent.count({ where: { deletedAt: null, status: AgentStatus.PENDING_KYC } }),
       this.prisma.agent.count({ where: { deletedAt: null, status: AgentStatus.SUSPENDED } }),
       this.prisma.agentKyc.count({
-        where: { status: { in: [AgentKycStatus.SUBMITTED, AgentKycStatus.PENDING] } },
+        where: {
+          status: { in: [AgentKycStatus.SUBMITTED, AgentKycStatus.PENDING] },
+          agent: { deletedAt: null },
+        },
       }),
       this.prisma.agent.count({ where: { deletedAt: null, createdAt: { gte: todayStart } } }),
       this.prisma.agent.count({ where: { deletedAt: null, apiEnabled: true } }),
-      this.prisma.agentKyc.count({ where: { status: AgentKycStatus.SUBMITTED } }),
-      this.prisma.agentKyc.count({ where: { status: AgentKycStatus.NEED_MORE_INFO } }),
       this.prisma.agentKyc.count({
-        where: { status: AgentKycStatus.APPROVED, reviewedAt: { gte: todayStart } },
+        where: { status: AgentKycStatus.SUBMITTED, agent: { deletedAt: null } },
       }),
       this.prisma.agentKyc.count({
-        where: { status: AgentKycStatus.REJECTED, reviewedAt: { gte: todayStart } },
+        where: { status: AgentKycStatus.NEED_MORE_INFO, agent: { deletedAt: null } },
+      }),
+      this.prisma.agentKyc.count({
+        where: {
+          status: AgentKycStatus.APPROVED,
+          reviewedAt: { gte: todayStart },
+          agent: { deletedAt: null },
+        },
+      }),
+      this.prisma.agentKyc.count({
+        where: {
+          status: AgentKycStatus.REJECTED,
+          reviewedAt: { gte: todayStart },
+          agent: { deletedAt: null },
+        },
       }),
     ]);
 

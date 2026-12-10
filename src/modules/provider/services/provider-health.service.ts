@@ -122,7 +122,10 @@ export class ProviderHealthService {
 
 
 
-      if (lowBalance) {
+      // Alert only on transition into LOW_BALANCE — avoid re-notifying every 5-minute sync.
+      const becameLow =
+        lowBalance && balanceRow.status !== ProviderBalanceStatus.LOW_BALANCE;
+      if (becameLow) {
         this.activityDispatcher.dispatch({
           eventType: SystemActivityEventType.LOW_PROVIDER_BALANCE,
           eventCategory: SystemActivityEventCategory.PROVIDER,
@@ -150,11 +153,12 @@ export class ProviderHealthService {
         );
 
         this.logger.warn(
-
           `Provider ${provider.code} low balance=${result.balance} threshold=${threshold}`,
-
         );
-
+      } else if (lowBalance) {
+        this.logger.debug(
+          `Provider ${provider.code} still low balance=${result.balance} (alert suppressed)`,
+        );
       }
 
 

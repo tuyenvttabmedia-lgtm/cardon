@@ -7,7 +7,12 @@ import { ConfigService } from '@nestjs/config';
 import {
   SupportMessageAuthorType,
   SupportTicketStatus,
+  SystemActivitySource,
+  SystemNotificationSeverity,
+  SystemNotificationType,
+  UserRole,
 } from '@prisma/client';
+import { NotificationDispatcher } from '../../notification-center/services/notification-dispatcher.service';
 import { NotificationService } from '../../notification/services/notification.service';
 import {
   CreateSupportTicketDto,
@@ -31,6 +36,7 @@ export class SupportService {
     private readonly notificationService: NotificationService,
     private readonly configService: ConfigService,
     private readonly uploadService: SupportUploadService,
+    private readonly notificationDispatcher: NotificationDispatcher,
   ) {}
 
   private openCapEnabled(): boolean {
@@ -93,6 +99,13 @@ export class SupportService {
       subject: ticket.subject,
       customerId,
     });
+    this.dispatchSupportBell({
+      title: `Hỗ trợ mới: ${ticket.ticketCode}`,
+      message: ticket.subject,
+      ticketId: ticket.id,
+      ticketCode: ticket.ticketCode,
+      severity: SystemNotificationSeverity.WARNING,
+    });
 
     return this.repository.findCustomerTicket(ticket.id, customerId);
   }
@@ -133,7 +146,40 @@ export class SupportService {
       await this.repository.updateStatus(ticketId, SupportTicketStatus.PROCESSING);
     }
 
+    this.dispatchSupportBell({
+      title: `Khách phản hồi: ${ticket.ticketCode}`,
+      message: body.trim().slice(0, 180) || ticket.subject,
+      ticketId: ticket.id,
+      ticketCode: ticket.ticketCode,
+      severity: SystemNotificationSeverity.INFO,
+    });
+
     return this.repository.findCustomerTicket(ticketId, customerId);
+  }
+
+  adminNeedsAttentionCount() {
+    return this.repository.countNeedsAttention();
+  }
+
+  private dispatchSupportBell(input: {
+    title: string;
+    message: string;
+    ticketId: string;
+    ticketCode: string;
+    severity: SystemNotificationSeverity;
+  }) {
+    this.notificationDispatcher.dispatch({
+      title: input.title,
+      message: input.message,
+      notificationType: SystemNotificationType.SYSTEM,
+      severity: input.severity,
+      source: SystemActivitySource.CUSTOMER,
+      resource: 'support_ticket',
+      resourceId: input.ticketId,
+      resourceDisplay: input.ticketCode,
+      targetRoles: [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.SUPPORT],
+      metadata: { ticketCode: input.ticketCode },
+    });
   }
 
   async assertCustomerCanDownload(customerId: string, filename: string): Promise<void> {

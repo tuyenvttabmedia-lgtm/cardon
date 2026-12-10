@@ -18,7 +18,7 @@ const ordersItem = NAV_ITEMS.find((item) => item.href === '/orders');
 const ordersAgentItem = NAV_ITEMS.find((item) => item.href === '/orders/agent');
 const financeItem = NAV_ITEMS.find((item) => item.href === '/finance/supplier');
 const refundsItem = NAV_ITEMS.find((item) => item.href === '/refunds');
-const agentsItem = NAV_ITEMS.find((item) => item.href === '/agents/overview');
+const agentsItem = NAV_ITEMS.find((item) => item.href === '/agents/kyc');
 const operationsItem = NAV_ITEMS.find((item) => item.href === '/operations');
 const configurationItem = NAV_ITEMS.find((item) => item.href === '/configuration');
 
@@ -168,7 +168,8 @@ describe('resolveActiveNavHref — exclusive active (Sidebar UX v2)', () => {
     expect(resolveActiveNavHref('/payments', NAV_ITEMS)).toBe('/payments');
     expect(resolveActiveNavHref('/refunds', NAV_ITEMS)).toBe('/refunds');
     expect(resolveActiveNavHref('/finance/esim', NAV_ITEMS)).toBe('/finance/supplier');
-    expect(resolveActiveNavHref('/agents/kyc', NAV_ITEMS)).toBe('/agents/overview');
+    expect(resolveActiveNavHref('/agents/kyc', NAV_ITEMS)).toBe('/agents/kyc');
+    expect(resolveActiveNavHref('/agents/overview', NAV_ITEMS)).toBe('/agents/kyc');
     expect(resolveActiveNavHref('/operations/exceptions', NAV_ITEMS)).toBe('/operations');
     expect(resolveActiveNavHref('/configuration/health', NAV_ITEMS)).toBe('/configuration');
   });

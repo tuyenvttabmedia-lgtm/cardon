@@ -106,7 +106,7 @@ export default function ProviderDetailPage() {
         {message && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
 
         {detail && (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-1 xl:grid-cols-2">
             <Card>
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold">{detail.name}</h2>

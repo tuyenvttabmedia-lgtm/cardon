@@ -91,11 +91,11 @@ export class OperationsCenterService {
         },
       }),
       this.prisma.invoice.count({ where: { deletedAt: null, status: InvoiceStatus.DRAFT } }),
-      this.detectExceptions({ take: 500 }),
+      this.countOpenExceptions(),
       this.detectMismatches({ take: 500 }),
     ]);
 
-    const openExceptions = exceptions.items.filter((e) => e.status === 'OPEN' || e.status === 'INVESTIGATING').length;
+    const openExceptions = exceptions;
     const resolved = [...this.exceptionState.values()].filter((e) => e.status === 'RESOLVED');
     const avgResolutionMs =
       resolved.length > 0
@@ -429,15 +429,16 @@ export class OperationsCenterService {
           provider: null,
         });
       }
-      if (payment.reconciliationStatus && payment.reconciliationStatus !== PaymentReconciliationStatus.MATCHED) {
+      // Only flag real reconcile issues — PENDING is default for every new payment and must not inflate ops badge.
+      if (
+        payment.status === PaymentRecordStatus.SUCCESS &&
+        (payment.reconciliationStatus === PaymentReconciliationStatus.DIFFERENCE ||
+          payment.reconciliationStatus === PaymentReconciliationStatus.MANUAL_REVIEW)
+      ) {
         const reconVi =
-          payment.reconciliationStatus === PaymentReconciliationStatus.PENDING
-            ? 'Chờ đối soát'
-            : payment.reconciliationStatus === PaymentReconciliationStatus.DIFFERENCE
-              ? 'Có chênh lệch'
-              : payment.reconciliationStatus === PaymentReconciliationStatus.MANUAL_REVIEW
-                ? 'Cần xem thủ công'
-                : String(payment.reconciliationStatus);
+          payment.reconciliationStatus === PaymentReconciliationStatus.DIFFERENCE
+            ? 'Có chênh lệch'
+            : 'Cần xem thủ công';
         items.push({
           id: `pay-mismatch-${payment.id}`,
           type: 'PAYMENT_MISMATCH',
@@ -552,6 +553,17 @@ export class OperationsCenterService {
       skip,
       take,
     };
+  }
+
+  /** Full open/investigating count for sidebar badge — not capped by list page size. */
+  private async countOpenExceptions(): Promise<number> {
+    const mismatches = await this.detectMismatches({ skip: 0, take: 2000 });
+    let open = 0;
+    for (const m of mismatches.items) {
+      const status = this.exceptionState.get(m.id)?.status ?? ('OPEN' as OperationsExceptionStatus);
+      if (status === 'OPEN' || status === 'INVESTIGATING') open += 1;
+    }
+    return open;
   }
 
   private async detectExceptions(query: OperationsListQuery) {

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import type { SidebarBadgeKey } from '@/lib/permissions';
-import { adminApi, agentCenterApi, operationsApi } from '@/services/api-client';
+import { adminApi, agentCenterApi, operationsApi, supportAdminApi } from '@/services/api-client';
 
 export type SidebarBadgeCounts = Partial<Record<SidebarBadgeKey, number>>;
 
@@ -86,6 +86,18 @@ export function useSidebarBadges(enabled: boolean): SidebarBadgeCounts {
           .then((data) => {
             const n = data.pendingReview;
             if (typeof n === 'number' && n > 0) next.agentKycPending = n;
+          })
+          .catch(() => undefined),
+      );
+    }
+
+    if (can('support.manage')) {
+      tasks.push(
+        supportAdminApi
+          .stats()
+          .then((data) => {
+            const n = data.needsAttention;
+            if (typeof n === 'number' && n > 0) next.supportNeedsAttention = n;
           })
           .catch(() => undefined),
       );

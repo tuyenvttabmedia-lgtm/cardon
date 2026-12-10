@@ -26,7 +26,8 @@ export type SidebarBadgeKey =
   | 'esimNmr'
   | 'refundNeedsAction'
   | 'opsExceptions'
-  | 'agentKycPending';
+  | 'agentKycPending'
+  | 'supportNeedsAttention';
 
 /** Lucide icon name used by AdminSidebar (must exist in lucide-react). */
 export type NavIconName =
@@ -194,7 +195,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   // ĐẠI LÝ
   {
-    href: '/agents/overview',
+    href: '/agents/kyc',
     label: 'Quản lý đại lý',
     group: 'agents',
     icon: 'users',
@@ -226,6 +227,7 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'ops',
     icon: 'headset',
     match: 'prefix',
+    badgeKey: 'supportNeedsAttention',
     permission: 'support.manage',
   },
   // GIÁM SÁT
