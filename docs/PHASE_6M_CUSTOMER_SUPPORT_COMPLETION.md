@@ -10,6 +10,14 @@
 
 Phase 6M delivers customer support tickets, in-app notifications, admin support management, FAQ CMS, and operational hooks required for real card-selling operations.
 
+### Auto-close idle tickets (ops)
+
+- **Flag default OFF:** `SUPPORT_AUTO_CLOSE_ENABLED=true` to enable (worker / `APP_ROLE=all` only).
+- **Idle:** no messages from customer **or** staff for `SUPPORT_AUTO_CLOSE_IDLE_DAYS` (default **14**).
+- Cron interval: `SUPPORT_AUTO_CLOSE_INTERVAL_MS` (default 6h). Batch: `SUPPORT_AUTO_CLOSE_BATCH` (default 50).
+- On close: status → `RESOLVED` + staff note in thread (no PIN/order mutation).
+- Rollback: unset / set `SUPPORT_AUTO_CLOSE_ENABLED=false` and recreate worker.
+
 ---
 
 ## TASK 1 — Support Ticket System
