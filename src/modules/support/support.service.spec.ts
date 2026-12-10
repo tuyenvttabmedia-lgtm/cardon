@@ -31,6 +31,9 @@ describe('SupportService', () => {
     const notificationService = {
       notifyAdminNewTicket: jest.fn().mockResolvedValue(undefined),
     };
+    const notificationDispatcher = {
+      dispatch: jest.fn(),
+    };
     const configService = {
       get: jest.fn((key: string) => {
         if (key === 'abuseRateLimit.supportOpenCapEnabled') return true;
@@ -50,18 +53,25 @@ describe('SupportService', () => {
       notificationService as unknown as NotificationService,
       configService as never,
       uploadService as unknown as SupportUploadService,
+      notificationDispatcher as never,
     );
-    return { service, repository, notificationService, uploadService };
+    return { service, repository, notificationService, notificationDispatcher, uploadService };
   }
 
   it('creates ticket and notifies admin', async () => {
-    const { service, repository, notificationService } = build();
+    const { service, repository, notificationService, notificationDispatcher } = build();
     await service.createTicket('u-1', {
       subject: 'Help',
       message: 'Need assistance',
     });
     expect(repository.createTicketWithOpenCap).toHaveBeenCalled();
     expect(notificationService.notifyAdminNewTicket).toHaveBeenCalled();
+    expect(notificationDispatcher.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resource: 'support_ticket',
+        resourceDisplay: 'TK-20250621-ABC',
+      }),
+    );
   });
 
   it('blocks when OPEN cap exceeded', async () => {

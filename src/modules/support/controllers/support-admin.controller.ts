@@ -29,6 +29,13 @@ export class SupportAdminController {
     return this.supportService.listAdminTickets(query);
   }
 
+  @Get('stats')
+  stats() {
+    return this.supportService.adminNeedsAttentionCount().then((needsAttention) => ({
+      needsAttention,
+    }));
+  }
+
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.supportService.getAdminTicket(id);

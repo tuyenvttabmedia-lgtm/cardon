@@ -120,6 +120,8 @@ export function resourceHref(resource: string | null, resourceId: string | null)
   if (key.includes('provider')) {
     return resourceId ? `/providers/${resourceId}` : '/settings/providers';
   }
+  if (key.includes('support') && resourceId) return `/support/tickets/${resourceId}`;
+  if (key.includes('support')) return '/support/tickets';
   if (key.includes('order') && resourceId) return `/orders/${resourceId}`;
   if (key.includes('payment')) return '/settings/payment';
   if (key.includes('queue')) return '/monitoring/activity';

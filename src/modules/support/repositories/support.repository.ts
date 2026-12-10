@@ -17,6 +17,15 @@ export class SupportRepository {
     });
   }
 
+  /** Admin sidebar: tickets waiting for staff (OPEN or PROCESSING). */
+  countNeedsAttention(): Promise<number> {
+    return this.prisma.supportTicket.count({
+      where: {
+        status: { in: [SupportTicketStatus.OPEN, SupportTicketStatus.PROCESSING] },
+      },
+    });
+  }
+
   /**
    * Create ticket under a user-row lock to serialize OPEN-cap checks (no schema change).
    */

@@ -1252,6 +1252,9 @@ export const contactAdminApi = {
 };
 
 export const supportAdminApi = {
+  stats() {
+    return apiRequest<{ needsAttention: number }>(`/admin/support/tickets/stats`);
+  },
   list(params?: { status?: string; priority?: string; ticketCode?: string }) {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);

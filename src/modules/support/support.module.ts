@@ -1,4 +1,5 @@
 import { Module, forwardRef } from '@nestjs/common';
+import { NotificationCenterModule } from '../notification-center/notification-center.module';
 import { NotificationModule } from '../notification/notification.module';
 import { SupportAccountController } from './controllers/support-account.controller';
 import { SupportAdminController } from './controllers/support-admin.controller';
@@ -8,7 +9,7 @@ import { SupportService } from './services/support.service';
 import { SupportUploadService } from './services/support-upload.service';
 
 @Module({
-  imports: [forwardRef(() => NotificationModule)],
+  imports: [forwardRef(() => NotificationModule), NotificationCenterModule],
   controllers: [
     SupportAccountController,
     SupportAdminController,

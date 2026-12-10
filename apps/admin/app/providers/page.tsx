@@ -114,7 +114,9 @@ export default function ProvidersPage() {
         </div>
         {error && <ErrorMessage message={error} />}
         {actionMessage && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{actionMessage}</p>}
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div
+          className={`grid gap-4 ${providers.length > 1 ? 'lg:grid-cols-2' : 'lg:grid-cols-1'}`}
+        >
           {providers.map((p) => {
             const label = healthLabel(p);
             const errorRate =
