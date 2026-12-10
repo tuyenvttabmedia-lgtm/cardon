@@ -18,6 +18,7 @@ import { SettingsModule } from './modules/settings/settings.module';
 import { WebhookDeliveryModule } from './modules/webhook-delivery/webhook-delivery.module';
 import { ContentAutomationModule } from './modules/content-automation/content-automation.module';
 import { EInvoiceModule } from './modules/einvoice/einvoice.module';
+import { SupportAutoCloseModule } from './modules/support/support-auto-close.module';
 import { QueueModule } from './queue/queue.module';
 import { WorkerHeartbeatService } from './queue/worker-heartbeat.service';
 
@@ -47,6 +48,7 @@ import { WorkerHeartbeatService } from './queue/worker-heartbeat.service';
     WebhookDeliveryModule,
     ContentAutomationModule,
     EInvoiceModule,
+    SupportAutoCloseModule,
   ],
   providers: [WorkerHeartbeatService],
 })
