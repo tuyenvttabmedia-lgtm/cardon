@@ -303,13 +303,17 @@ export class OrderManualRecoveryDto {
     'refund',
     'mark_fulfilled',
     'substitute_fulfill',
+    'fulfill_half_batch_1',
+    'fulfill_half_batch_2',
   ])
   action!:
     | 'retry'
     | 'switch_provider'
     | 'refund'
     | 'mark_fulfilled'
-    | 'substitute_fulfill';
+    | 'substitute_fulfill'
+    | 'fulfill_half_batch_1'
+    | 'fulfill_half_batch_2';
 
   @IsOptional()
   @IsUUID()

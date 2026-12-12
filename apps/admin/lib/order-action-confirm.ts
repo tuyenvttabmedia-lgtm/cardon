@@ -6,6 +6,8 @@ export type OrderActionConfirmKind =
   | 'switch_provider'
   | 'mark_fulfilled'
   | 'substitute_fulfill'
+  | 'fulfill_half_batch_1'
+  | 'fulfill_half_batch_2'
   | 'refund';
 
 export type OrderActionConfirmCopy = {
@@ -97,9 +99,31 @@ export function buildOrderActionConfirmCopy(input: {
         lines: [
           ...base,
           'Đổi line hàng trên đơn rồi mua NCC theo SKU thay thế (giữ nguyên tiền khách đã trả).',
-          'Preset Funcard: 100×50k rồi 14×50k + 1×20k — batch đầu ≤ hạn mức 100 thẻ/ngày; phần còn lại bấm Giao lại sau khi quota reset (0h).',
           'Chỉ dùng khi khách đã đồng ý đổi mệnh giá và SKU gốc không mua được trên NCC.',
           'Không bấm nếu đơn đã có thẻ hoặc còn TIMEOUT/PENDING phía NCC.',
+        ],
+      };
+    case 'fulfill_half_batch_1':
+      return {
+        kind: 'fulfill_half_batch_1',
+        title: 'Xác nhận: Giao lần 1 (nửa đơn)',
+        confirmLabel: 'Xác nhận giao lần 1',
+        danger: true,
+        lines: [
+          ...base,
+          'Chỉ ORD-20261212-7707AC: tách 57×50k (~2,85tr) rồi mua đúng batch 1 — dừng, không mua nốt.',
+          'Sau 0h (quota 100 thẻ/ngày reset) mới bấm Giao lần 2.',
+        ],
+      };
+    case 'fulfill_half_batch_2':
+      return {
+        kind: 'fulfill_half_batch_2',
+        title: 'Xác nhận: Giao lần 2 (phần còn lại)',
+        confirmLabel: 'Xác nhận giao lần 2',
+        danger: true,
+        lines: [
+          ...base,
+          'Mua nốt 57×50k + 1×20k (~2,87tr, 58 thẻ). Chỉ bấm sau khi lần 1 đã có thẻ và đã qua reset quota ngày.',
         ],
       };
     case 'refund':

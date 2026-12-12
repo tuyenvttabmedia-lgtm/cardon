@@ -11,26 +11,22 @@
 5. Mua NCC qua `ProviderService.retryFulfillment` (multi CARD item)
 6. `COMPLETED` + email giao thẻ khi đủ thẻ mọi line
 
-## Plan A — Funcard quota 100 thẻ/ngày (ORD-20261212-7707AC)
+## Plan A — chỉ ORD-20261212-7707AC (Funcard ≤100 thẻ/ngày)
 
-eSale Funcard limit **100 cards/day**. Tách 2 lần gọi:
+Tách **đôi số thẻ + mệnh giá** (mỗi lần ≤100 thẻ):
 
-```json
-{
-  "action": "substitute_fulfill",
-  "note": "Khách đồng ý — tách ≤100/ngày",
-  "lines": [
-    { "sku": "FUNCARD_50K", "quantity": 100 },
-    { "sku": "FUNCARD_50K", "quantity": 14 },
-    { "sku": "FUNCARD_20K", "quantity": 1 }
-  ]
-}
-```
+| Lần | Line | Thẻ | Mệnh giá |
+|-----|------|-----|----------|
+| 1 | 57×50k | 57 | 2.850.000 |
+| 2 | 57×50k + 1×20k | 58 | 2.870.000 |
+| **Tổng** | | **115** | **5.720.000** |
 
-1. Lần 1: mua **100×50k** thành công → line 14+20k gặp `-3001 Over Quota` → đơn vẫn `WAITING_ADMIN_RETRY` nhưng đã có 100 thẻ.
-2. Sau 0h (quota reset): bấm **Giao lại** → mua nốt 14×50k + 1×20k → `COMPLETED` + email.
+Admin UI (chỉ đơn này):
 
-Admin UI: nút **Giao thay A (≤100)**.
+- **Giao lần 1** → `fulfill_half_batch_1` (rewrite 57/57/1 nếu chưa có thẻ, mua **đúng 1 line đầu**, dừng)
+- **Giao lần 2** → `fulfill_half_batch_2` (mua nốt phần còn lại) — bấm **sau 0h** khi quota ngày reset
+
+Không dùng **Giao lại** thường cho case này (sẽ cố mua hết line còn lại trong một lần).
 
 ## Rollback
 

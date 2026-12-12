@@ -237,34 +237,41 @@ export default function OrderDetailPage() {
                         ? 'Đọc lại đơn nhà cung cấp'
                         : vi.orders.retryFulfillment}
                   </Button>
-                  {/* One-off Ops: Funcard substitute split — only ORD-20261212-7707AC */}
+                  {/* One-off Ops: ORD-20261212-7707AC half-batch Funcard delivery */}
                   {!isEsimOrder(detail) &&
                     detail.overview.orderCode === 'ORD-20261212-7707AC' &&
                     (detail.order.fulfillmentStatus === 'WAITING_ADMIN_RETRY' ||
                       detail.order.fulfillmentStatus === 'NEED_MANUAL_REVIEW') && (
-                    <Button
-                      variant="secondary"
-                      disabled={actionBusy}
-                      title="Chỉ đơn này: line đã tách 100+14+1. Ưu tiên Giao lại sau 0h (quota ngày). Thứ 2 = eSale mở hạn mức cao hơn."
-                      onClick={() =>
-                        openActionConfirm(
-                          'substitute_fulfill',
-                          'Giao thay A tách ≤100 (đơn này)',
-                          () =>
-                            adminApi.orderManualRecovery(params.id, 'substitute_fulfill', {
-                              note:
-                                'ORD-20261212-7707AC only — Funcard ≤100/ngày: 100x50k rồi 14x50k+1x20k',
-                              lines: [
-                                { sku: 'FUNCARD_50K', quantity: 100 },
-                                { sku: 'FUNCARD_50K', quantity: 14 },
-                                { sku: 'FUNCARD_20K', quantity: 1 },
-                              ],
+                    <>
+                      <Button
+                        variant="secondary"
+                        disabled={actionBusy}
+                        title="Lần 1: tách đôi ~57 thẻ / ~2,85tr — chỉ mua batch đầu, dừng lại"
+                        onClick={() =>
+                          openActionConfirm('fulfill_half_batch_1', 'Giao lần 1', () =>
+                            adminApi.orderManualRecovery(params.id, 'fulfill_half_batch_1', {
+                              note: 'Giao lần 1 — 57x50k',
                             }),
-                        )
-                      }
-                    >
-                      Giao thay A (≤100)
-                    </Button>
+                          )
+                        }
+                      >
+                        Giao lần 1
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        disabled={actionBusy}
+                        title="Lần 2: mua nốt 57×50k + 1×20k — chỉ sau 0h khi quota 100 thẻ/ngày reset"
+                        onClick={() =>
+                          openActionConfirm('fulfill_half_batch_2', 'Giao lần 2', () =>
+                            adminApi.orderManualRecovery(params.id, 'fulfill_half_batch_2', {
+                              note: 'Giao lần 2 — 57x50k + 1x20k',
+                            }),
+                          )
+                        }
+                      >
+                        Giao lần 2
+                      </Button>
+                    </>
                   )}
                   {detail.order.fulfillmentStatus === 'NEED_MANUAL_REVIEW' && !isEsimOrder(detail) && (
                     <>

@@ -302,7 +302,9 @@ export const adminApi = {
       | 'switch_provider'
       | 'refund'
       | 'mark_fulfilled'
-      | 'substitute_fulfill',
+      | 'substitute_fulfill'
+      | 'fulfill_half_batch_1'
+      | 'fulfill_half_batch_2',
     body?: {
       providerId?: string;
       note?: string;
