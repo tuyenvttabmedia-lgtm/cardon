@@ -17,6 +17,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsArray,
   IsOptional,
   IsString,
   IsUUID,
@@ -24,6 +25,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { ADMIN_PAGINATION_MAX } from '../entities/admin.constants';
 import type { AdminDeliveryFilter, AdminPaymentFilter } from '../utils/admin-order-filter.util';
@@ -278,9 +280,36 @@ export class CloseEsimQueryClaimDto {
   reason!: string;
 }
 
+export class SubstituteFulfillLineDto {
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  sku!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  quantity!: number;
+}
+
 export class OrderManualRecoveryDto {
-  @IsIn(['retry', 'switch_provider', 'refund', 'mark_fulfilled'])
-  action!: 'retry' | 'switch_provider' | 'refund' | 'mark_fulfilled';
+  @IsIn([
+    'retry',
+    'switch_provider',
+    'refund',
+    'mark_fulfilled',
+    'substitute_fulfill',
+  ])
+  action!:
+    | 'retry'
+    | 'switch_provider'
+    | 'refund'
+    | 'mark_fulfilled'
+    | 'substitute_fulfill';
 
   @IsOptional()
   @IsUUID()
@@ -290,6 +319,12 @@ export class OrderManualRecoveryDto {
   @IsString()
   @MaxLength(512)
   note?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SubstituteFulfillLineDto)
+  lines?: SubstituteFulfillLineDto[];
 
   @IsOptional()
   @IsUUID()

@@ -376,6 +376,7 @@ describe('Phase 4A.1 — CHECK 3: Manual fulfillment retry safety', () => {
     const service = new AdminOrderService(
       repository as never,
       fulfillmentDispatchService as never,
+      {} as never,
       adminAudit as never,
       { notifyAdminRetryRequired: jest.fn() } as never,
       { decrypt: jest.fn() } as never,
@@ -406,6 +407,7 @@ describe('Phase 4A.1 — CHECK 3: Manual fulfillment retry safety', () => {
     const service = new AdminOrderService(
       repository as never,
       fulfillmentDispatchService as never,
+      {} as never,
       adminAudit as never,
       { notifyAdminRetryRequired: jest.fn() } as never,
       { decrypt: jest.fn() } as never,

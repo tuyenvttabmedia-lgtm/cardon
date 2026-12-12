@@ -26,6 +26,8 @@ import {
 
 import { FulfillmentDispatchService } from '../../provider/services/fulfillment-dispatch.service';
 
+import { SubstituteFulfillmentService } from '../../provider/services/substitute-fulfillment.service';
+
 import { NotificationService } from '../../notification/services/notification.service';
 
 import { CardEncryptionService } from '../../provider/services/card-encryption.service';
@@ -68,6 +70,8 @@ export class AdminOrderService {
     private readonly repository: AdminRepository,
 
     private readonly fulfillmentDispatchService: FulfillmentDispatchService,
+
+    private readonly substituteFulfillmentService: SubstituteFulfillmentService,
 
     private readonly adminAudit: AdminAuditService,
 
@@ -483,6 +487,43 @@ export class AdminOrderService {
 
         };
 
+      }
+
+      case 'substitute_fulfill': {
+        if (!dto.lines?.length) {
+          throw new BadRequestException(
+            'substitute_fulfill requires lines[{ sku, quantity }]',
+          );
+        }
+        if (!dto.note?.trim()) {
+          throw new BadRequestException(
+            'substitute_fulfill requires note (customer consent)',
+          );
+        }
+
+        const result = await this.substituteFulfillmentService.substituteAndFulfill({
+          orderId,
+          lines: dto.lines,
+          note: dto.note,
+          adminId,
+        });
+
+        await this.adminAudit.record(
+          adminId,
+          ADMIN_AUDIT_ACTIONS.ADMIN_SUBSTITUTE_FULFILL,
+          AuditTargetType.ORDER,
+          orderId,
+          {
+            note: dto.note,
+            lines: dto.lines,
+            fulfillmentStatus: result.fulfillmentStatus,
+            cardsDelivered: result.cardsDelivered,
+            faceValue: result.faceValue,
+            providerTransactionId: result.providerTransactionId,
+          },
+        );
+
+        return result;
       }
 
 

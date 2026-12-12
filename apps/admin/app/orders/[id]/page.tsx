@@ -237,6 +237,31 @@ export default function OrderDetailPage() {
                         ? 'Đọc lại đơn nhà cung cấp'
                         : vi.orders.retryFulfillment}
                   </Button>
+                  {!isEsimOrder(detail) &&
+                    (detail.order.fulfillmentStatus === 'WAITING_ADMIN_RETRY' ||
+                      detail.order.fulfillmentStatus === 'NEED_MANUAL_REVIEW') && (
+                    <Button
+                      variant="secondary"
+                      disabled={actionBusy}
+                      title="Đổi SKU trên đơn rồi mua NCC (giữ tiền khách đã trả). Cần note đồng ý của khách."
+                      onClick={() =>
+                        openActionConfirm(
+                          'substitute_fulfill',
+                          'Giao thay A (114×50k+1×20k)',
+                          () =>
+                            adminApi.orderManualRecovery(params.id, 'substitute_fulfill', {
+                              note: 'Khách đồng ý giao thay Funcard 114x50k + 1x20k (Zalo)',
+                              lines: [
+                                { sku: 'FUNCARD_50K', quantity: 114 },
+                                { sku: 'FUNCARD_20K', quantity: 1 },
+                              ],
+                            }),
+                        )
+                      }
+                    >
+                      Giao thay A
+                    </Button>
+                  )}
                   {detail.order.fulfillmentStatus === 'NEED_MANUAL_REVIEW' && !isEsimOrder(detail) && (
                     <>
                       <Button

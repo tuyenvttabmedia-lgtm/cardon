@@ -70,6 +70,7 @@ describe('AdminOrderService', () => {
     service = new AdminOrderService(
       repository as never,
       fulfillmentDispatchService as never,
+      {} as never,
       adminAudit as never,
       { notifyAdminRetryRequired: jest.fn() } as never,
       { decrypt: jest.fn() } as never,
