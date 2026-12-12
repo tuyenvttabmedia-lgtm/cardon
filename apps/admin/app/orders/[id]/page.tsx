@@ -237,21 +237,23 @@ export default function OrderDetailPage() {
                         ? 'Đọc lại đơn nhà cung cấp'
                         : vi.orders.retryFulfillment}
                   </Button>
+                  {/* One-off Ops: Funcard substitute split — only ORD-20261212-7707AC */}
                   {!isEsimOrder(detail) &&
+                    detail.overview.orderCode === 'ORD-20261212-7707AC' &&
                     (detail.order.fulfillmentStatus === 'WAITING_ADMIN_RETRY' ||
                       detail.order.fulfillmentStatus === 'NEED_MANUAL_REVIEW') && (
                     <Button
                       variant="secondary"
                       disabled={actionBusy}
-                      title="Đổi SKU trên đơn rồi mua NCC (giữ tiền khách đã trả). Cần note đồng ý của khách."
+                      title="Chỉ đơn này: line đã tách 100+14+1. Ưu tiên Giao lại sau 0h (quota ngày). Thứ 2 = eSale mở hạn mức cao hơn."
                       onClick={() =>
                         openActionConfirm(
                           'substitute_fulfill',
-                          'Giao thay A tách ≤100/ngày',
+                          'Giao thay A tách ≤100 (đơn này)',
                           () =>
                             adminApi.orderManualRecovery(params.id, 'substitute_fulfill', {
                               note:
-                                'Khách đồng ý giao thay Funcard — tách ≤100 thẻ/ngày eSale: batch1 100x50k, còn lại sau reset quota',
+                                'ORD-20261212-7707AC only — Funcard ≤100/ngày: 100x50k rồi 14x50k+1x20k',
                               lines: [
                                 { sku: 'FUNCARD_50K', quantity: 100 },
                                 { sku: 'FUNCARD_50K', quantity: 14 },
