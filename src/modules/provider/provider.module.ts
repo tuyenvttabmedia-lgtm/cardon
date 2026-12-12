@@ -73,6 +73,8 @@ import { ProviderRegistryService } from './services/provider-registry.service';
 
 import { ProviderService } from './services/provider.service';
 
+import { SubstituteFulfillmentService } from './services/substitute-fulfillment.service';
+
 import { TopupQueueProducer } from './services/topup-queue.producer';
 
 import { TopupService } from './services/topup.service';
@@ -143,6 +145,8 @@ const workerProviders = shouldRegisterWorkers() ? [ProviderWorker, TopupWorker] 
 
     ProviderService,
 
+    SubstituteFulfillmentService,
+
     TopupService,
 
     FulfillmentDispatchService,
@@ -158,6 +162,8 @@ const workerProviders = shouldRegisterWorkers() ? [ProviderWorker, TopupWorker] 
   exports: [
 
     ProviderService,
+
+    SubstituteFulfillmentService,
 
     TopupService,
 

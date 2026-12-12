@@ -1266,6 +1266,7 @@ describe('Phase A eSIM access, admin, dispatch, and logs', () => {
         }),
       } as never,
       { retryOrderFulfillment: retry } as never,
+      {} as never,
       { record: audit } as never,
       {} as never,
       {} as never,
@@ -1692,6 +1693,7 @@ describe('manual QUERY claim close', () => {
       getLease as never,
     );
     const orders = new AdminOrderService(
+      {} as never,
       {} as never,
       {} as never,
       { record: jest.fn() } as never,

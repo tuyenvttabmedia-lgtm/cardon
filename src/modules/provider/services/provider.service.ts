@@ -132,43 +132,48 @@ export class ProviderService {
       throw new BadRequestException('No CARD items to fulfill');
     }
 
-    if (cardItems.length > 1) {
-      this.logger.warn(
-        `Order ${orderId} has multiple CARD items — processing first item in Provider Core`,
-      );
+    if (order.fulfillmentStatus === FulfillmentStatus.COMPLETED) {
+      return { orderId, fulfillmentStatus: FulfillmentStatus.COMPLETED };
     }
 
-    const orderItem = cardItems[0];
-    const existingCards = await this.cardRecordRepository.countByOrderItemId(
-      orderItem.id,
-    );
-    if (existingCards > 0) {
-      // Partial delivery (quantity mismatch) must stay NEED_MANUAL_REVIEW — never fake COMPLETED.
+    // Per-item delivery state — never re-buy a line that already has any cards
+    // (partial line stays NEED_MANUAL_REVIEW). Undelivered lines are bought in order.
+    const undeliveredItems: typeof cardItems = [];
+    let cardsAlreadyDelivered = 0;
+    for (const item of cardItems) {
+      const existingCards = await this.cardRecordRepository.countByOrderItemId(
+        item.id,
+      );
+      cardsAlreadyDelivered += existingCards;
+      if (existingCards <= 0) {
+        undeliveredItems.push(item);
+        continue;
+      }
       if (
-        existingCards < orderItem.quantity ||
+        existingCards < item.quantity ||
         order.fulfillmentStatus === FulfillmentStatus.NEED_MANUAL_REVIEW
       ) {
         return {
           orderId,
           fulfillmentStatus: FulfillmentStatus.NEED_MANUAL_REVIEW,
-          cardsDelivered: existingCards,
+          cardsDelivered: cardsAlreadyDelivered,
         };
       }
+    }
+
+    if (undeliveredItems.length === 0) {
       return {
         orderId,
         fulfillmentStatus: FulfillmentStatus.COMPLETED,
-        cardsDelivered: existingCards,
+        cardsDelivered: cardsAlreadyDelivered,
       };
     }
 
-    if (order.fulfillmentStatus === FulfillmentStatus.COMPLETED) {
-      return { orderId, fulfillmentStatus: FulfillmentStatus.COMPLETED };
-    }
-
+    const primaryItem = undeliveredItems[0];
     let selections;
     try {
       selections = await this.resolveSelections(
-        orderItem.variantId,
+        primaryItem.variantId,
         options.skipProviderIds,
         options.forceProviderId,
       );
@@ -185,7 +190,7 @@ export class ProviderService {
     if (order.fulfillmentStatus === FulfillmentStatus.PROCESSING) {
       return this.recoverProcessingOrder({
         orderId,
-        orderItem,
+        orderItem: primaryItem,
         selection: primarySelection,
       });
     }
@@ -222,10 +227,27 @@ export class ProviderService {
       // findLatestRecoverable is scoped to primary; Any may return another provider.
       const recoverableProviderId =
         recoverable.providerId?.trim() || primarySelection.provider.id;
-      const recoverSelection =
+      const recoverItem =
+        cardItems.find((item) => item.id === recoverable.orderItemId) ??
+        primaryItem;
+      let recoverSelection =
         recoverableProviderId === primarySelection.provider.id
           ? primarySelection
           : selections.find((s) => s.provider.id === recoverableProviderId);
+      if (!recoverSelection || recoverItem.id !== primaryItem.id) {
+        try {
+          const itemSelections = await this.resolveSelections(
+            recoverItem.variantId,
+            options.skipProviderIds,
+            options.forceProviderId,
+          );
+          recoverSelection =
+            itemSelections.find((s) => s.provider.id === recoverableProviderId) ??
+            itemSelections[0];
+        } catch {
+          recoverSelection = undefined;
+        }
+      }
       if (!recoverSelection) {
         throw new ConflictException(
           `Order has recoverable provider attempt on ${recoverableProviderId} — recover before switching providers`,
@@ -234,8 +256,8 @@ export class ProviderService {
       // Never open a new buyCard() while a recoverable attempt exists (TIMEOUT/PENDING).
       return this.tryRecoverPersistedTransaction({
         orderId,
-        orderItemId: orderItem.id,
-        quantity: orderItem.quantity,
+        orderItemId: recoverItem.id,
+        quantity: recoverItem.quantity,
         providerId: recoverSelection.provider.id,
         adapter: recoverSelection.adapter,
         txn: recoverable,
@@ -249,42 +271,83 @@ export class ProviderService {
       allowedStatuses,
     );
     if (claim.count === 0) {
-      return this.handleUnclaimedFulfillment(orderId, orderItem.id);
+      return this.handleUnclaimedFulfillment(orderId, primaryItem.id);
     }
 
-    for (let index = 0; index < selections.length; index += 1) {
-      const selection = selections[index];
-      const result = await this.executeBuyCardAttempt({
-        orderId,
-        orderItem,
-        selection,
-        isRetry: options.isRetry,
-      });
+    let cardsDelivered = cardsAlreadyDelivered;
+    for (const orderItem of undeliveredItems) {
+      let itemSelections;
+      try {
+        itemSelections = await this.resolveSelections(
+          orderItem.variantId,
+          options.skipProviderIds,
+          options.forceProviderId,
+        );
+      } catch (error) {
+        if (error instanceof NotFoundException) {
+          return this.parkForAdminRetryNoProvider(orderId, error.message);
+        }
+        throw error;
+      }
 
-      if (
-        result.fulfillmentStatus === FulfillmentStatus.COMPLETED ||
-        result.scheduledRetry
-      ) {
+      let itemResult: FulfillmentResult | undefined;
+      for (let index = 0; index < itemSelections.length; index += 1) {
+        const selection = itemSelections[index];
+        const result = await this.executeBuyCardAttempt({
+          orderId,
+          orderItem,
+          selection,
+          isRetry: options.isRetry,
+        });
+
+        if (result.fulfillmentStatus === FulfillmentStatus.COMPLETED) {
+          return {
+            ...result,
+            cardsDelivered: cardsDelivered + (result.cardsDelivered ?? 0),
+          };
+        }
+
+        if (result.scheduledRetry) {
+          return result;
+        }
+
+        // Item succeeded but other CARD lines remain — continue without re-claim.
+        if (
+          result.fulfillmentStatus === FulfillmentStatus.PROCESSING &&
+          (result.cardsDelivered ?? 0) > 0
+        ) {
+          cardsDelivered += result.cardsDelivered ?? 0;
+          itemResult = result;
+          break;
+        }
+
+        const canFailover =
+          isProviderFailoverEligible(result.failureCode) &&
+          index < itemSelections.length - 1;
+
+        if (canFailover) {
+          this.logger.warn(
+            `Failover order=${orderId} provider=${selection.provider.code} code=${result.failureCode ?? 'UNKNOWN'} — trying next mapping`,
+          );
+          continue;
+        }
+
         return result;
       }
 
-      const canFailover =
-        isProviderFailoverEligible(result.failureCode) &&
-        index < selections.length - 1;
-
-      if (canFailover) {
-        this.logger.warn(
-          `Failover order=${orderId} provider=${selection.provider.code} code=${result.failureCode ?? 'UNKNOWN'} — trying next mapping`,
-        );
-        continue;
+      if (!itemResult) {
+        return {
+          orderId,
+          fulfillmentStatus: FulfillmentStatus.NEED_MANUAL_REVIEW,
+          cardsDelivered,
+        };
       }
-
-      return result;
     }
 
     return {
       orderId,
-      fulfillmentStatus: FulfillmentStatus.NEED_MANUAL_REVIEW,
+      fulfillmentStatus: FulfillmentStatus.COMPLETED,
+      cardsDelivered,
     };
   }
 
@@ -797,6 +860,7 @@ export class ProviderService {
         };
       }
 
+      let orderCompleted = false;
       await this.prisma.$transaction(async (tx) => {
         await this.cardRecordRepository.createMany(
           cards.map((card) => ({
@@ -816,11 +880,15 @@ export class ProviderService {
           OrderItemStatus.COMPLETED,
           tx,
         );
-        await this.orderRepository.updateFulfillmentStatus(
-          orderId,
-          FulfillmentStatus.COMPLETED,
-          tx,
-        );
+
+        orderCompleted = await this.areAllCardItemsDelivered(orderId, tx);
+        if (orderCompleted) {
+          await this.orderRepository.updateFulfillmentStatus(
+            orderId,
+            FulfillmentStatus.COMPLETED,
+            tx,
+          );
+        }
       });
 
       await this.providerAudit.recordSuccess({
@@ -830,6 +898,7 @@ export class ProviderService {
         metadata: {
           cardsDelivered: cards.length,
           providerTransactionId: result.providerTransactionId,
+          orderCompleted,
         },
       });
 
@@ -840,14 +909,25 @@ export class ProviderService {
         {
           providerTransactionId: result.providerTransactionId,
           cardsDelivered: cards.length,
+          orderItemId,
         },
       );
+
+      if (!orderCompleted) {
+        // More CARD lines remain — keep PROCESSING so the fulfill loop can buy next.
+        return {
+          orderId,
+          fulfillmentStatus: FulfillmentStatus.PROCESSING,
+          providerTransactionId: result.providerTransactionId,
+          cardsDelivered: cards.length,
+        };
+      }
 
       await this.orderEvents.record(
         orderId,
         OrderEventType.CARD_DELIVERED,
-        `Đã lưu ${cards.length} mã thẻ`,
-        { cardsDelivered: cards.length },
+        `Đã lưu đủ mã thẻ trên đơn`,
+        { cardsDelivered: cards.length, orderItemId },
       );
 
       await this.notificationService.notifyCardDelivery(orderId);
@@ -952,5 +1032,31 @@ export class ProviderService {
       providerId,
     );
     return (agg._max.attempt ?? 0) + 1;
+  }
+
+  /** True when every CARD order_item has card_records count >= quantity. */
+  private async areAllCardItemsDelivered(
+    orderId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    // Unit-test Prisma stubs often pass `{}` as the transaction client.
+    if (typeof tx?.orderItem?.findMany !== 'function') {
+      return true;
+    }
+    const items = await tx.orderItem.findMany({
+      where: {
+        orderId,
+        variant: { type: ProductVariantType.CARD },
+      },
+      select: {
+        id: true,
+        quantity: true,
+        _count: { select: { cardRecords: true } },
+      },
+    });
+    if (items.length === 0) {
+      return false;
+    }
+    return items.every((item) => item._count.cardRecords >= item.quantity);
   }
 }

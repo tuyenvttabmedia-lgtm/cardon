@@ -297,8 +297,17 @@ export const adminApi = {
   },
   orderManualRecovery(
     id: string,
-    action: 'retry' | 'switch_provider' | 'refund' | 'mark_fulfilled',
-    body?: { providerId?: string; note?: string },
+    action:
+      | 'retry'
+      | 'switch_provider'
+      | 'refund'
+      | 'mark_fulfilled'
+      | 'substitute_fulfill',
+    body?: {
+      providerId?: string;
+      note?: string;
+      lines?: Array<{ sku: string; quantity: number }>;
+    },
   ) {
     return apiRequest<FulfillmentResult | { orderId: string; fulfillmentStatus: string; manualRefund?: boolean; cardsDelivered?: number }>(
       `/admin/orders/${id}/recovery`,

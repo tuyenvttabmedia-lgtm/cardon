@@ -424,8 +424,9 @@ export class CardRecordRepository {
     });
   }
 
-  countByOrderItemId(orderItemId: string) {
-    return this.prisma.cardRecord.count({
+  countByOrderItemId(orderItemId: string, tx?: Prisma.TransactionClient) {
+    const client = tx ?? this.prisma;
+    return client.cardRecord.count({
       where: { orderItemId },
     });
   }

@@ -5,6 +5,7 @@ export type OrderActionConfirmKind =
   | 'resend_email'
   | 'switch_provider'
   | 'mark_fulfilled'
+  | 'substitute_fulfill'
   | 'refund';
 
 export type OrderActionConfirmCopy = {
@@ -85,6 +86,19 @@ export function buildOrderActionConfirmCopy(input: {
           ...base,
           'Thao tác recovery sẽ đánh dấu đơn đã giao xong trên hệ thống.',
           'Chỉ dùng khi đã xác minh khách đã nhận hàng ngoài hệ thống.',
+        ],
+      };
+    case 'substitute_fulfill':
+      return {
+        kind: 'substitute_fulfill',
+        title: 'Xác nhận: Giao thay (substitute)',
+        confirmLabel: 'Xác nhận giao thay + mua NCC',
+        danger: true,
+        lines: [
+          ...base,
+          'Đổi line hàng trên đơn rồi mua NCC theo SKU thay thế (giữ nguyên tiền khách đã trả).',
+          'Chỉ dùng khi khách đã đồng ý đổi mệnh giá và SKU gốc không mua được trên NCC.',
+          'Không bấm nếu đơn đã có thẻ hoặc còn TIMEOUT/PENDING phía NCC.',
         ],
       };
     case 'refund':
