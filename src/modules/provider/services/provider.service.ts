@@ -98,12 +98,28 @@ export class ProviderService {
     return this.runFulfillment(orderId, { isRetry: true, ...options });
   }
 
+  /**
+   * Buy only the first undelivered CARD line, then park WAITING_ADMIN_RETRY if more remain.
+   * Used for daily quota splits (e.g. Funcard ≤100/day).
+   */
+  async fulfillNextCardLine(orderId: string): Promise<FulfillmentResult> {
+    return this.runFulfillment(orderId, {
+      isRetry: true,
+      maxCardItems: 1,
+      parkWaitingWhenMoreRemain: true,
+    });
+  }
+
   private async runFulfillment(
     orderId: string,
     options: {
       isRetry: boolean;
       skipProviderIds?: string[];
       forceProviderId?: string;
+      /** Cap how many undelivered CARD lines to buy in this run (default: all). */
+      maxCardItems?: number;
+      /** After a partial success, set WAITING_ADMIN_RETRY instead of continuing. */
+      parkWaitingWhenMoreRemain?: boolean;
     },
   ): Promise<FulfillmentResult> {
     const order = await this.orderRepository.findOrderForFulfillment(orderId);
@@ -274,8 +290,12 @@ export class ProviderService {
       return this.handleUnclaimedFulfillment(orderId, primaryItem.id);
     }
 
+    const maxItems = options.maxCardItems ?? undeliveredItems.length;
+    const itemsThisRun = undeliveredItems.slice(0, Math.max(0, maxItems));
     let cardsDelivered = cardsAlreadyDelivered;
-    for (const orderItem of undeliveredItems) {
+    let purchasedInRun = 0;
+
+    for (const orderItem of itemsThisRun) {
       let itemSelections;
       try {
         itemSelections = await this.resolveSelections(
@@ -317,6 +337,7 @@ export class ProviderService {
           (result.cardsDelivered ?? 0) > 0
         ) {
           cardsDelivered += result.cardsDelivered ?? 0;
+          purchasedInRun += 1;
           itemResult = result;
           break;
         }
@@ -342,6 +363,41 @@ export class ProviderService {
           cardsDelivered,
         };
       }
+
+      // Stop after this line when batching for daily quota.
+      if (options.parkWaitingWhenMoreRemain) {
+        break;
+      }
+    }
+
+    const stillUndelivered = undeliveredItems.length - purchasedInRun;
+    if (stillUndelivered > 0 && options.parkWaitingWhenMoreRemain) {
+      await this.orderRepository.updateFulfillmentStatus(
+        orderId,
+        FulfillmentStatus.WAITING_ADMIN_RETRY,
+      );
+      this.logger.warn(
+        `Order ${orderId} partial card batch done cardsDelivered=${cardsDelivered} remainingLines=${stillUndelivered} — WAITING_ADMIN_RETRY`,
+      );
+      return {
+        orderId,
+        fulfillmentStatus: FulfillmentStatus.WAITING_ADMIN_RETRY,
+        cardsDelivered,
+      };
+    }
+
+    if (stillUndelivered > 0) {
+      // More lines remain but this run was capped without park flag — keep PROCESSING
+      // only when intentionally continuing; otherwise park for admin.
+      await this.orderRepository.updateFulfillmentStatus(
+        orderId,
+        FulfillmentStatus.WAITING_ADMIN_RETRY,
+      );
+      return {
+        orderId,
+        fulfillmentStatus: FulfillmentStatus.WAITING_ADMIN_RETRY,
+        cardsDelivered,
+      };
     }
 
     return {

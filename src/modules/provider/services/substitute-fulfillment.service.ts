@@ -31,6 +31,14 @@ export type SubstituteLineInput = {
   quantity: number;
 };
 
+/** One-off ORD-20261212-7707AC — nửa mệnh giá / nửa số thẻ, mỗi batch ≤100 thẻ. */
+export const ORD_7707AC_ORDER_CODE = 'ORD-20261212-7707AC';
+export const ORD_7707AC_HALF_LINES: SubstituteLineInput[] = [
+  { sku: 'FUNCARD_50K', quantity: 57 },
+  { sku: 'FUNCARD_50K', quantity: 57 },
+  { sku: 'FUNCARD_20K', quantity: 1 },
+];
+
 @Injectable()
 export class SubstituteFulfillmentService {
   private readonly logger = new Logger(SubstituteFulfillmentService.name);
@@ -42,6 +50,64 @@ export class SubstituteFulfillmentService {
   ) {}
 
   /**
+   * ORD-20261212-7707AC only.
+   * Batch 1: rewrite to 57×50k + 57×50k + 1×20k (if no cards yet), buy first line only.
+   * Batch 2: buy all remaining undelivered lines.
+   */
+  async fulfillOrd7707HalfBatch(params: {
+    orderId: string;
+    batch: 1 | 2;
+    adminId?: string;
+  }): Promise<FulfillmentResult & { batch: 1 | 2; faceValue?: number }> {
+    const order = await this.prisma.order.findFirst({
+      where: { id: params.orderId, deletedAt: null },
+      select: { id: true, orderCode: true, fulfillmentStatus: true },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+    if (order.orderCode !== ORD_7707AC_ORDER_CODE) {
+      throw new BadRequestException(
+        `fulfill_half_batch only allowed for ${ORD_7707AC_ORDER_CODE}`,
+      );
+    }
+
+    if (params.batch === 1) {
+      const cardCount = await this.prisma.cardRecord.count({
+        where: { orderItem: { orderId: order.id } },
+      });
+      if (cardCount === 0) {
+        const rewritten = await this.substituteAndFulfill({
+          orderId: order.id,
+          lines: ORD_7707AC_HALF_LINES,
+          note: 'ORD-20261212-7707AC Giao lần 1 — tách đôi 57x50k rồi 57x50k+1x20k (≤100 thẻ/ngày)',
+          adminId: params.adminId,
+          fulfillMode: 'first_line',
+        });
+        return { ...rewritten, batch: 1 };
+      }
+      const result = await this.providerService.fulfillNextCardLine(order.id);
+      return { ...result, batch: 1 };
+    }
+
+    const result = await this.providerService.retryFulfillment(order.id);
+    if (result.fulfillmentStatus === FulfillmentStatus.COMPLETED) {
+      const paid = await this.prisma.order.findFirst({
+        where: { id: order.id },
+        select: { customerPaid: true, paymentFeeAmount: true },
+      });
+      if (paid) {
+        await this.syncCostsFromSuccessfulBuys(
+          order.id,
+          Number(paid.customerPaid),
+          Number(paid.paymentFeeAmount),
+        );
+      }
+    }
+    return { ...result, batch: 2 };
+  }
+
+  /**
    * Replace undelivered CARD lines with substitute SKUs (same payment), then buy via eSale.
    * Keeps customer_paid / sell_amount / payment_fee; updates face_value, provider_cost, profit.
    */
@@ -50,6 +116,8 @@ export class SubstituteFulfillmentService {
     lines: SubstituteLineInput[];
     note: string;
     adminId?: string;
+    /** default all — first_line stops after one BUY for daily quota splits */
+    fulfillMode?: 'all' | 'first_line' | 'none';
   }): Promise<FulfillmentResult & { substituted: true; faceValue: number }> {
     const note = params.note?.trim() ?? '';
     if (note.length < 8) {
@@ -281,7 +349,18 @@ export class SubstituteFulfillmentService {
         .join(',')} face=${faceTotal} cost=${expectedProviderCost}`,
     );
 
-    const result = await this.providerService.retryFulfillment(order.id);
+    const fulfillMode = params.fulfillMode ?? 'all';
+    let result: FulfillmentResult;
+    if (fulfillMode === 'none') {
+      result = {
+        orderId: order.id,
+        fulfillmentStatus: FulfillmentStatus.WAITING_ADMIN_RETRY,
+      };
+    } else if (fulfillMode === 'first_line') {
+      result = await this.providerService.fulfillNextCardLine(order.id);
+    } else {
+      result = await this.providerService.retryFulfillment(order.id);
+    }
 
     if (result.fulfillmentStatus === FulfillmentStatus.COMPLETED) {
       // Re-assert costs from SUCCESS txns × qty (mapping unit cost on txn row).

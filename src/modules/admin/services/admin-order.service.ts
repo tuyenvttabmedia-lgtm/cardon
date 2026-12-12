@@ -526,6 +526,32 @@ export class AdminOrderService {
         return result;
       }
 
+      case 'fulfill_half_batch_1':
+      case 'fulfill_half_batch_2': {
+        const batch = dto.action === 'fulfill_half_batch_1' ? 1 : 2;
+        const result = await this.substituteFulfillmentService.fulfillOrd7707HalfBatch({
+          orderId,
+          batch,
+          adminId,
+        });
+
+        await this.adminAudit.record(
+          adminId,
+          ADMIN_AUDIT_ACTIONS.ADMIN_FULFILL_HALF_BATCH,
+          AuditTargetType.ORDER,
+          orderId,
+          {
+            batch,
+            note: dto.note,
+            fulfillmentStatus: result.fulfillmentStatus,
+            cardsDelivered: result.cardsDelivered,
+            providerTransactionId: result.providerTransactionId,
+          },
+        );
+
+        return result;
+      }
+
 
 
       default:
