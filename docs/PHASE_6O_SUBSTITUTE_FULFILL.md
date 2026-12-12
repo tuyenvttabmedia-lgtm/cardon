@@ -11,20 +11,26 @@
 5. Mua NCC qua `ProviderService.retryFulfillment` (multi CARD item)
 6. `COMPLETED` + email giao thẻ khi đủ thẻ mọi line
 
-## Plan A (ORD-20261212-7707AC)
+## Plan A — Funcard quota 100 thẻ/ngày (ORD-20261212-7707AC)
+
+eSale Funcard limit **100 cards/day**. Tách 2 lần gọi:
 
 ```json
 {
   "action": "substitute_fulfill",
-  "note": "Khách đồng ý giao thay Funcard 114x50k + 1x20k (Zalo)",
+  "note": "Khách đồng ý — tách ≤100/ngày",
   "lines": [
-    { "sku": "FUNCARD_50K", "quantity": 114 },
+    { "sku": "FUNCARD_50K", "quantity": 100 },
+    { "sku": "FUNCARD_50K", "quantity": 14 },
     { "sku": "FUNCARD_20K", "quantity": 1 }
   ]
 }
 ```
 
-Admin UI: nút **Giao thay A** trên đơn chờ retry (CARD).
+1. Lần 1: mua **100×50k** thành công → line 14+20k gặp `-3001 Over Quota` → đơn vẫn `WAITING_ADMIN_RETRY` nhưng đã có 100 thẻ.
+2. Sau 0h (quota reset): bấm **Giao lại** → mua nốt 14×50k + 1×20k → `COMPLETED` + email.
+
+Admin UI: nút **Giao thay A (≤100)**.
 
 ## Rollback
 

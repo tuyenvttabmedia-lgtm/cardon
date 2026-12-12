@@ -97,6 +97,7 @@ export function buildOrderActionConfirmCopy(input: {
         lines: [
           ...base,
           'Đổi line hàng trên đơn rồi mua NCC theo SKU thay thế (giữ nguyên tiền khách đã trả).',
+          'Preset Funcard: 100×50k rồi 14×50k + 1×20k — batch đầu ≤ hạn mức 100 thẻ/ngày; phần còn lại bấm Giao lại sau khi quota reset (0h).',
           'Chỉ dùng khi khách đã đồng ý đổi mệnh giá và SKU gốc không mua được trên NCC.',
           'Không bấm nếu đơn đã có thẻ hoặc còn TIMEOUT/PENDING phía NCC.',
         ],

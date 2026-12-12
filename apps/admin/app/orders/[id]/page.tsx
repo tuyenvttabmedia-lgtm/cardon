@@ -247,19 +247,21 @@ export default function OrderDetailPage() {
                       onClick={() =>
                         openActionConfirm(
                           'substitute_fulfill',
-                          'Giao thay A (114×50k+1×20k)',
+                          'Giao thay A tách ≤100/ngày',
                           () =>
                             adminApi.orderManualRecovery(params.id, 'substitute_fulfill', {
-                              note: 'Khách đồng ý giao thay Funcard 114x50k + 1x20k (Zalo)',
+                              note:
+                                'Khách đồng ý giao thay Funcard — tách ≤100 thẻ/ngày eSale: batch1 100x50k, còn lại sau reset quota',
                               lines: [
-                                { sku: 'FUNCARD_50K', quantity: 114 },
+                                { sku: 'FUNCARD_50K', quantity: 100 },
+                                { sku: 'FUNCARD_50K', quantity: 14 },
                                 { sku: 'FUNCARD_20K', quantity: 1 },
                               ],
                             }),
                         )
                       }
                     >
-                      Giao thay A
+                      Giao thay A (≤100)
                     </Button>
                   )}
                   {detail.order.fulfillmentStatus === 'NEED_MANUAL_REVIEW' && !isEsimOrder(detail) && (
