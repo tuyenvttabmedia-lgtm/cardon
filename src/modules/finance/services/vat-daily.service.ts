@@ -1,5 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
+import { vietnamCalendarDate } from '../../../common/utils/vietnam-time.util';
+import {
+  EINVOICE_SETTINGS_KEY,
+  resolveEInvoiceSettings,
+  type EInvoiceLine,
+  type EInvoiceLineConfig,
+  type StoredEInvoiceSettings,
+} from '../../einvoice/entities/einvoice-settings';
+import { SettingsStoreService } from '../../settings/services/settings-store.service';
 import { VatDailyQueryDto } from '../dto/finance.dto';
 import {
   VAT_PRODUCT_LINE_LABELS,
@@ -10,8 +19,8 @@ import {
   calcSupplierInputLine,
   esaleInvoiceGoodsName,
   mapHomeServiceToVatLine,
+  resolveVatRatePctForLine,
   roundVnd,
-  vatRateForLine,
   vndInWords,
 } from '../entities/vat-invoice.engine';
 import { vietnamCalendarRange } from '../utils/finance-date-range.util';
@@ -32,11 +41,50 @@ function invoiceUnit(line: VatProductLine): string {
 
 @Injectable()
 export class VatDailyService {
-  constructor(private readonly repository: FinanceRepository) {}
+  constructor(
+    private readonly repository: FinanceRepository,
+    private readonly settingsStore: SettingsStoreService,
+  ) {}
 
-  async getSupplierPack(query: VatDailyQueryDto) {
+  /** Distinct VAT % present in the date range (settings + order day). */
+  async getAvailableRates(query: VatDailyQueryDto) {
     const items = await this.loadItems(query);
-    const filtered = this.filterByLine(items, query.productLine);
+    const lines = await this.loadLineConfigs();
+    const rates = new Set<number>();
+    for (const item of items) {
+      const productLine = mapHomeServiceToVatLine(item.variant.product.homeService);
+      if (query.productLine && productLine !== query.productLine) continue;
+      rates.add(
+        resolveVatRatePctForLine(
+          productLine,
+          vietnamCalendarDate(item.order.createdAt),
+          lines,
+        ),
+      );
+    }
+    const sorted = Array.from(rates).sort((a, b) => a - b);
+    return {
+      kind: 'VAT_RATES' as const,
+      dateFrom: query.dateFrom,
+      dateTo: query.dateTo,
+      rates: sorted,
+    };
+  }
+
+  async getSupplierPack(query: VatDailyQueryDto & { vatRatePct?: number }) {
+    const items = await this.loadItems(query);
+    const lineConfigs = await this.loadLineConfigs();
+    const filtered = this.filterByLine(items, query.productLine).filter((item) => {
+      if (query.vatRatePct == null) return true;
+      const productLine = mapHomeServiceToVatLine(item.variant.product.homeService);
+      const pct = resolveVatRatePctForLine(
+        productLine,
+        vietnamCalendarDate(item.order.createdAt),
+        lineConfigs,
+      );
+      return pct === query.vatRatePct;
+    });
+
     const groups = new Map<
       string,
       {
@@ -52,7 +100,12 @@ export class VatDailyService {
 
     for (const item of filtered) {
       const line = mapHomeServiceToVatLine(item.variant.product.homeService);
-      const vatRate = vatRateForLine(line);
+      const vatRatePct = resolveVatRatePctForLine(
+        line,
+        vietnamCalendarDate(item.order.createdAt),
+        lineConfigs,
+      );
+      const vatRate = vatRatePct / 100;
       const face = dec(item.variant.faceValue);
       const qty = item.quantity;
       const mappingCost = item.variant.providerMappings[0]?.providerCost;
@@ -60,7 +113,7 @@ export class VatDailyService {
         mappingCost != null
           ? dec(mappingCost)
           : this.allocateUnitProviderCost(item, face, qty);
-      const key = `${item.variant.sku}|${face}|${line}`;
+      const key = `${item.variant.sku}|${face}|${line}|${vatRatePct}`;
       const existing = groups.get(key);
       if (existing) {
         existing.quantity += qty;
@@ -83,7 +136,6 @@ export class VatDailyService {
     }
 
     const rows = Array.from(groups.values()).map((g, index) => {
-      // Derive % CK from SKU payable (providerCost) vs face — do not freeze first-row rate.
       const calc = calcSupplierInputLine({
         faceValue: g.faceValue,
         quantity: g.quantity,
@@ -136,22 +188,26 @@ export class VatDailyService {
       dateFrom: query.dateFrom,
       dateTo: query.dateTo,
       productLine: query.productLine ?? null,
+      vatRatePct: query.vatRatePct ?? null,
       rows,
       totals,
     };
   }
 
-  async getRetailOutputPack(query: VatDailyQueryDto & { vatRatePct: 8 | 10 }) {
+  async getRetailOutputPack(query: VatDailyQueryDto & { vatRatePct: number }) {
     const items = await this.loadItems(query);
+    const lineConfigs = await this.loadLineConfigs();
     const vatRate = query.vatRatePct / 100;
-    const allowedLines: VatProductLine[] =
-      query.vatRatePct === 8 ? ['GAME_CARD'] : ['TOPUP', 'PHONE_CARD', 'DATA', 'OTHER'];
 
     const filtered = items.filter((item) => {
       const line = mapHomeServiceToVatLine(item.variant.product.homeService);
-      if (!allowedLines.includes(line)) return false;
       if (query.productLine && line !== query.productLine) return false;
-      return true;
+      const pct = resolveVatRatePctForLine(
+        line,
+        vietnamCalendarDate(item.order.createdAt),
+        lineConfigs,
+      );
+      return pct === query.vatRatePct;
     });
 
     const groups = new Map<
@@ -178,7 +234,6 @@ export class VatDailyService {
       const lineSell = sellUnit * item.quantity;
       const orderSell = dec(item.order.sellAmount) || 1;
       const ratio = lineSell / orderSell;
-      // Prefer order.customerPaid (gateway charged) so pre-absorb gross-up orders stay accurate.
       const orderCustomerPaid = dec(item.order.customerPaid);
       const customerPaidAmount =
         orderCustomerPaid > 0
@@ -304,9 +359,12 @@ export class VatDailyService {
   }
 
   async getGatewayFeePack(query: VatDailyQueryDto) {
-    const out10 = await this.getRetailOutputPack({ ...query, vatRatePct: 10 });
-    const out8 = await this.getRetailOutputPack({ ...query, vatRatePct: 8 });
-    const feeIncl = roundVnd(out10.paymentFeeIncl + out8.paymentFeeIncl);
+    const { rates } = await this.getAvailableRates(query);
+    const packs = await Promise.all(
+      rates.map((vatRatePct) => this.getRetailOutputPack({ ...query, vatRatePct })),
+    );
+    const feeIncl = roundVnd(packs.reduce((sum, pack) => sum + pack.paymentFeeIncl, 0));
+    const retailAmountInclVat = packs.reduce((sum, pack) => sum + pack.totals.amountInclVat, 0);
     const invoice = calcGatewayFeeInvoice(feeIncl, 0.1);
     return {
       kind: 'GATEWAY_FEE' as const,
@@ -321,19 +379,32 @@ export class VatDailyService {
       vatRatePct: 10,
       vatAmount: invoice.vatAmount,
       amountInclVat: invoice.amountInclVat,
-      retailAmountInclVat: out10.totals.amountInclVat + out8.totals.amountInclVat,
+      retailAmountInclVat,
     };
   }
 
   async getMonthlySummary(query: VatDailyQueryDto) {
     const items = await this.loadItems(query);
-    const byLine = new Map<
-      VatProductLine,
-      { quantity: number; sellIncl: number; providerCost: number; paymentFee: number }
+    const lineConfigs = await this.loadLineConfigs();
+    const byKey = new Map<
+      string,
+      {
+        productLine: VatProductLine;
+        vatRatePct: number;
+        quantity: number;
+        sellIncl: number;
+        providerCost: number;
+        paymentFee: number;
+      }
     >();
 
     for (const item of items) {
-      const line = mapHomeServiceToVatLine(item.variant.product.homeService);
+      const productLine = mapHomeServiceToVatLine(item.variant.product.homeService);
+      const vatRatePct = resolveVatRatePctForLine(
+        productLine,
+        vietnamCalendarDate(item.order.createdAt),
+        lineConfigs,
+      );
       const sell = dec(item.unitPrice) * item.quantity;
       const face = dec(item.variant.faceValue);
       const mappingCost = item.variant.providerMappings[0]?.providerCost;
@@ -343,28 +414,35 @@ export class VatDailyService {
           : this.allocateUnitProviderCost(item, face, item.quantity);
       const orderSell = dec(item.order.sellAmount) || 1;
       const fee = roundVnd(dec(item.order.paymentFeeAmount) * (sell / orderSell));
-      const cur = byLine.get(line) ?? { quantity: 0, sellIncl: 0, providerCost: 0, paymentFee: 0 };
+      const key = `${productLine}|${vatRatePct}`;
+      const cur = byKey.get(key) ?? {
+        productLine,
+        vatRatePct,
+        quantity: 0,
+        sellIncl: 0,
+        providerCost: 0,
+        paymentFee: 0,
+      };
       cur.quantity += item.quantity;
       cur.sellIncl += sell;
       cur.providerCost += unitCost * item.quantity;
       cur.paymentFee += fee;
-      byLine.set(line, cur);
+      byKey.set(key, cur);
     }
 
-    const rows = Array.from(byLine.entries()).map(([productLine, v]) => {
-      const vatRate = vatRateForLine(productLine);
+    const rows = Array.from(byKey.values()).map((v) => {
+      const vatRate = v.vatRatePct / 100;
       const retail = calcRetailOutputLine({
         sellInclVatUnit: v.quantity > 0 ? v.sellIncl / v.quantity : 0,
         quantity: Math.max(1, v.quantity),
         vatRate,
       });
-      // Recalc totals from aggregate sell to avoid unit drift
       const excl = roundVnd(v.sellIncl / (1 + vatRate));
       const vat = v.sellIncl - excl;
       return {
-        productLine,
-        productLineLabel: VAT_PRODUCT_LINE_LABELS[productLine],
-        vatRatePct: vatRate * 100,
+        productLine: v.productLine,
+        productLineLabel: VAT_PRODUCT_LINE_LABELS[v.productLine],
+        vatRatePct: v.vatRatePct,
         quantity: v.quantity,
         amountExclVat: excl,
         vatAmount: vat,
@@ -376,12 +454,21 @@ export class VatDailyService {
       };
     });
 
+    rows.sort((a, b) => a.vatRatePct - b.vatRatePct || a.productLine.localeCompare(b.productLine));
+
     return {
       kind: 'MONTHLY_SUMMARY' as const,
       dateFrom: query.dateFrom,
       dateTo: query.dateTo,
       rows,
     };
+  }
+
+  private async loadLineConfigs(): Promise<Record<EInvoiceLine, EInvoiceLineConfig>> {
+    const stored = await this.settingsStore.getRawStored<StoredEInvoiceSettings>(
+      EINVOICE_SETTINGS_KEY,
+    );
+    return resolveEInvoiceSettings(stored, () => undefined).lines;
   }
 
   private async loadItems(query: VatDailyQueryDto) {

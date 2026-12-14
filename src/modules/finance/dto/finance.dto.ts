@@ -307,10 +307,20 @@ export class VatDailyQueryDto {
   productLine?: 'TOPUP' | 'PHONE_CARD' | 'GAME_CARD' | 'DATA' | 'OTHER';
 }
 
+/** Allowed GTGT % on packs / rate tabs (aligned with e-invoice settings). */
+const VAT_RATE_PCT_OPTIONS = [0, 5, 8, 10] as const;
+
 export class VatRetailOutputQueryDto extends VatDailyQueryDto {
   @Type(() => Number)
-  @IsIn([8, 10])
-  vatRatePct!: 8 | 10;
+  @IsIn([...VAT_RATE_PCT_OPTIONS])
+  vatRatePct!: number;
+}
+
+export class VatSupplierQueryDto extends VatDailyQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn([...VAT_RATE_PCT_OPTIONS])
+  vatRatePct?: number;
 }
 
 const ESIM_FINANCE_ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

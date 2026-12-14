@@ -1817,11 +1817,19 @@ export interface ProfitReport {
   filters: Record<string, unknown>;
 }
 
+export interface VatAvailableRates {
+  kind: 'VAT_RATES';
+  dateFrom: string;
+  dateTo: string;
+  rates: number[];
+}
+
 export interface VatSupplierPack {
   kind: 'SUPPLIER_INPUT';
   dateFrom: string;
   dateTo: string;
   productLine: string | null;
+  vatRatePct?: number | null;
   rows: Array<{
     stt: number;
     sku: string;
@@ -1853,7 +1861,7 @@ export interface VatSupplierPack {
 export interface VatRetailOutputPack {
   kind: 'RETAIL_OUTPUT';
   buyerName: string;
-  vatRatePct: 8 | 10;
+  vatRatePct: number;
   dateFrom: string;
   dateTo: string;
   rows: Array<{

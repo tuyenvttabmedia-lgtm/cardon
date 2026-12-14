@@ -1,3 +1,4 @@
+import { DEFAULT_EINVOICE_LINES } from '../../einvoice/entities/einvoice-settings';
 import {
   calcGatewayFeeInvoice,
   calcRetailInvoiceLine,
@@ -5,6 +6,7 @@ import {
   calcSupplierInputLine,
   esaleInvoiceGoodsName,
   mapHomeServiceToVatLine,
+  resolveVatRatePctForLine,
   roundVnd,
   splitInclusiveVat,
   VAT_RATE_BY_LINE,
@@ -23,6 +25,22 @@ describe('vat-invoice.engine', () => {
     expect(['GAME_CARD', 'PHONE_CARD', 'TOPUP', 'DATA']).not.toContain(
       mapHomeServiceToVatLine('ESIM'),
     );
+  });
+
+  it('resolves GAME_CARD 8% through 2026-12-31 then 10% from defaults', () => {
+    expect(resolveVatRatePctForLine('GAME_CARD', '2026-12-31')).toBe(8);
+    expect(resolveVatRatePctForLine('GAME_CARD', '2027-01-01')).toBe(10);
+    expect(resolveVatRatePctForLine('PHONE_CARD', '2027-01-01')).toBe(10);
+    expect(
+      resolveVatRatePctForLine('GAME_CARD', '2027-06-01', {
+        ...DEFAULT_EINVOICE_LINES,
+        GAME_CARD: {
+          ...DEFAULT_EINVOICE_LINES.GAME_CARD,
+          vatRateUntil: '2026-12-31',
+          vatRateAfterPct: 10,
+        },
+      }),
+    ).toBe(10);
   });
 
   it('keeps the current legacy homeService lines', () => {

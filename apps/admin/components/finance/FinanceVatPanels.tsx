@@ -18,23 +18,51 @@ function Money({ value }: { value: number }) {
   return <>{formatVnd(value)}</>;
 }
 
+function vatRateTabLabel(pct: number, rates: number[]): string {
+  if (rates.length <= 1) return `VAT ${pct}% · Tất cả nhóm`;
+  // Multi-rate period (e.g. game preferential 8% + phone/topup 10%).
+  if (pct === 8) return `VAT ${pct}% · Thẻ game`;
+  return `VAT ${pct}%`;
+}
+
 export function FinanceSupplierPanel() {
   const { dateFrom, dateTo } = useFinanceDates();
-  const [line, setLine] = useState<'ALL' | 'TOPUP' | 'PHONE_CARD' | 'GAME_CARD'>('ALL');
+  const [rates, setRates] = useState<number[]>([]);
+  const [vatTab, setVatTab] = useState<string>('');
   const [data, setData] = useState<VatSupplierPack | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  async function load() {
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await financeApi.getVatRates(dateFrom, dateTo);
+        if (cancelled) return;
+        setRates(res.rates);
+        setVatTab((prev) => {
+          if (res.rates.length === 0) return '';
+          if (prev && res.rates.includes(Number(prev))) return prev;
+          return String(res.rates[0]);
+        });
+      } catch (e) {
+        if (!cancelled) {
+          setRates([]);
+          setVatTab('');
+          setError(e instanceof Error ? e.message : 'Không tải được thuế suất kỳ');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [dateFrom, dateTo]);
+
+  async function load(pct: number) {
     setLoading(true);
     setError(null);
     try {
-      const pack = await financeApi.getVatSupplier(
-        dateFrom,
-        dateTo,
-        line === 'ALL' ? undefined : line,
-      );
-      setData(pack);
+      setData(await financeApi.getVatSupplier(dateFrom, dateTo, { vatRatePct: pct }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không tải được đối soát eSale');
       setData(null);
@@ -44,38 +72,45 @@ export function FinanceSupplierPanel() {
   }
 
   useEffect(() => {
-    void load();
-  }, [dateFrom, dateTo, line]);
+    if (!vatTab) {
+      setData(null);
+      return;
+    }
+    void load(Number(vatTab));
+  }, [dateFrom, dateTo, vatTab]);
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-600">
-        Hóa đơn đầu vào <strong>eSale</strong> (thẻ / nạp). Không gồm eSIM — xem tab eSIM.
+        Hóa đơn đầu vào <strong>eSale</strong> (thẻ / nạp). Tab theo % GTGT thực tế trong kỳ (cấu hình
+        e-invoice + ngày đơn). Không gồm eSIM — xem tab eSIM.
       </p>
+      {rates.length > 0 && (
+        <TabStrip
+          ariaLabel="Thuế suất HĐ đầu vào eSale"
+          active={vatTab}
+          onSelect={setVatTab}
+          items={rates.map((pct) => ({
+            id: String(pct),
+            label: vatRateTabLabel(pct, rates),
+          }))}
+        />
+      )}
       <div className="flex flex-wrap gap-2">
-        {(
-          [
-            ['ALL', 'Tất cả'],
-            ['TOPUP', 'Nạp cước 10%'],
-            ['PHONE_CARD', 'Thẻ ĐT 10%'],
-            ['GAME_CARD', 'Thẻ game 8%'],
-          ] as const
-        ).map(([id, label]) => (
-          <Button
-            key={id}
-            size="sm"
-            variant={line === id ? 'primary' : 'secondary'}
-            onClick={() => setLine(id)}
-          >
-            {label}
-          </Button>
-        ))}
-        <Button size="sm" variant="secondary" onClick={() => void load()} disabled={loading}>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => vatTab && void load(Number(vatTab))}
+          disabled={loading || !vatTab}
+        >
           {loading ? 'Đang tải…' : 'Tải lại'}
         </Button>
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {!loading && rates.length === 0 && !error && (
+        <p className="text-sm text-slate-500">Không có đơn eSale B2C hoàn tất trong kỳ.</p>
+      )}
 
       {data && (
         <>
@@ -181,12 +216,63 @@ function formatInvoiceUnitPrice(value: number): string {
 
 export function FinanceRetailOutputPanel() {
   const { dateFrom, dateTo } = useFinanceDates();
-  const [vatTab, setVatTab] = useState<'10' | '8'>('10');
+  const [rates, setRates] = useState<number[]>([]);
+  const [vatTab, setVatTab] = useState<string>('');
   const [data, setData] = useState<VatRetailOutputPack | null>(null);
+  const [periodTotals, setPeriodTotals] = useState<{
+    amountExclVat: number;
+    vatAmount: number;
+    amountInclVat: number;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  async function load(pct: 8 | 10) {
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await financeApi.getVatRates(dateFrom, dateTo);
+        if (cancelled) return;
+        setRates(res.rates);
+        setVatTab((prev) => {
+          if (res.rates.length === 0) return '';
+          if (prev && res.rates.includes(Number(prev))) return prev;
+          return String(res.rates[0]);
+        });
+        if (res.rates.length === 0) {
+          setPeriodTotals(null);
+          return;
+        }
+        const packs = await Promise.all(
+          res.rates.map((pct) => financeApi.getVatRetailOutput(dateFrom, dateTo, pct)),
+        );
+        if (cancelled) return;
+        setPeriodTotals(
+          packs.reduce(
+            (acc, pack) => {
+              acc.amountExclVat += pack.totals.amountExclVat;
+              acc.vatAmount += pack.totals.vatAmount;
+              acc.amountInclVat += pack.totals.amountInclVat;
+              return acc;
+            },
+            { amountExclVat: 0, vatAmount: 0, amountInclVat: 0 },
+          ),
+        );
+      } catch (e) {
+        if (!cancelled) {
+          setRates([]);
+          setVatTab('');
+          setPeriodTotals(null);
+          setError(e instanceof Error ? e.message : 'Không tải được thuế suất kỳ');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [dateFrom, dateTo]);
+
+  async function load(pct: number) {
     setLoading(true);
     setError(null);
     try {
@@ -200,28 +286,46 @@ export function FinanceRetailOutputPanel() {
   }
 
   useEffect(() => {
-    void load(Number(vatTab) as 8 | 10);
+    if (!vatTab) {
+      setData(null);
+      return;
+    }
+    void load(Number(vatTab));
   }, [dateFrom, dateTo, vatTab]);
 
   return (
     <div className="space-y-4">
-      <TabStrip
-        ariaLabel="Thuế suất HĐ đầu ra"
-        active={vatTab}
-        onSelect={setVatTab}
-        items={[
-          { id: '10', label: 'HĐ VAT 10% · Nạp cước + Thẻ ĐT' },
-          { id: '8', label: 'HĐ VAT 8% · Thẻ game' },
-        ]}
-      />
+      {rates.length > 0 && (
+        <TabStrip
+          ariaLabel="Thuế suất HĐ đầu ra"
+          active={vatTab}
+          onSelect={setVatTab}
+          items={rates.map((pct) => ({
+            id: String(pct),
+            label: vatRateTabLabel(pct, rates),
+          }))}
+        />
+      )}
 
       <p className="text-sm text-slate-600">
-        Người mua: <strong>Khách lẻ</strong>. Bảng kê theo kỳ đang lọc, không gồm đại lý và không gồm phí cổng.
-        Chiết khấu: <strong>Không có chiết khấu</strong>.
+        Người mua: <strong>Khách lẻ</strong>. Tab theo % GTGT thực tế trong kỳ (cấu hình e-invoice + ngày
+        đơn). Không gồm đại lý và không gồm phí cổng. Chiết khấu:{' '}
+        <strong>Không có chiết khấu</strong>.
       </p>
+
+      {periodTotals && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <StatCard label="Tổng kỳ · trước thuế" value={<Money value={periodTotals.amountExclVat} />} />
+          <StatCard label="Tổng kỳ · thuế GTGT" value={<Money value={periodTotals.vatAmount} />} />
+          <StatCard label="Tổng kỳ · doanh thu (có VAT)" value={<Money value={periodTotals.amountInclVat} />} />
+        </div>
+      )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
       {loading && <p className="text-sm text-slate-500">Đang tải…</p>}
+      {!loading && rates.length === 0 && !error && (
+        <p className="text-sm text-slate-500">Không có đơn bán lẻ hoàn tất trong kỳ.</p>
+      )}
 
       {data && (
         <Card className="overflow-x-auto p-0">
