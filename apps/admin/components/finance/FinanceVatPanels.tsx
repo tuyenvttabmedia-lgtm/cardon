@@ -8,6 +8,8 @@ import { useFinanceDates } from '@/components/finance/FinanceDateContext';
 import { formatVnd } from '@/lib/utils';
 import { financeApi } from '@/services/api-client';
 import type {
+  VatAiraloSupplierPack,
+  VatEsimRetailOutputPack,
   VatGatewayFeePack,
   VatMonthlySummary,
   VatRetailOutputPack,
@@ -16,6 +18,15 @@ import type {
 
 function Money({ value }: { value: number }) {
   return <>{formatVnd(value)}</>;
+}
+
+function formatUsd(value: number, digits = 2): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value);
 }
 
 function vatRateTabLabel(pct: number, rates: number[]): string {
@@ -83,7 +94,7 @@ export function FinanceSupplierPanel() {
     <div className="space-y-4">
       <p className="text-sm text-slate-600">
         Hóa đơn đầu vào <strong>eSale</strong> (thẻ / nạp). Tab theo % GTGT thực tế trong kỳ (cấu hình
-        e-invoice + ngày đơn). Không gồm eSIM — xem tab eSIM.
+        e-invoice + ngày đơn). Không gồm eSIM — xem <strong>Đối soát Airalo</strong>.
       </p>
       {rates.length > 0 && (
         <TabStrip
@@ -214,7 +225,117 @@ function formatInvoiceUnitPrice(value: number): string {
   }).format(value);
 }
 
-export function FinanceRetailOutputPanel() {
+export function FinanceAiraloSupplierPanel() {
+  const { dateFrom, dateTo } = useFinanceDates();
+  const [data, setData] = useState<VatAiraloSupplierPack | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await financeApi.getVatAiraloSupplier(dateFrom, dateTo));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không tải được đối soát Airalo');
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, [dateFrom, dateTo]);
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-600">
+        Đầu vào NCC <strong>Airalo</strong> — giá vốn snapshot trên đơn eSIM B2C hoàn tất (bỏ MOCK).
+        USD và VND tách cột; không quy đổi FX trên báo cáo này. Xuất HĐ đầu ra eSIM xem tab{' '}
+        <strong>HĐ bán lẻ → eSIM</strong>.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" onClick={() => void load()} disabled={loading}>
+          {loading ? 'Đang tải…' : 'Tải lại'}
+        </Button>
+      </div>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {data && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard label="Số gói" value={String(data.totals.quantity)} />
+            <StatCard label="Số đơn" value={String(data.totals.orderCount)} />
+            <StatCard label="Giá vốn USD" value={formatUsd(data.totals.costUsd, 4)} />
+            <StatCard label="Giá vốn VND" value={<Money value={data.totals.costVnd} />} />
+          </div>
+          <Card className="overflow-x-auto p-0">
+            <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900">
+              Đối soát Airalo · {data.supplierName} · kỳ {formatInvoicePeriod(data.dateFrom, data.dateTo)}
+            </div>
+            <table className="min-w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-3 py-2">STT</th>
+                  <th className="px-3 py-2">Mã gói NCC</th>
+                  <th className="px-3 py-2">Tên</th>
+                  <th className="px-3 py-2">ĐVT</th>
+                  <th className="px-3 py-2 text-right">SL</th>
+                  <th className="px-3 py-2 text-right">Đơn</th>
+                  <th className="px-3 py-2 text-right">Giá vốn USD</th>
+                  <th className="px-3 py-2 text-right">Giá vốn VND</th>
+                  <th className="px-3 py-2 text-right">Thu khách VND</th>
+                  <th className="px-3 py-2 text-right">Thu khách USD</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((row) => (
+                  <tr key={`${row.providerProductCode}-${row.stt}`} className="border-t border-slate-100">
+                    <td className="px-3 py-2">{row.stt}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{row.providerProductCode}</td>
+                    <td className="px-3 py-2">{row.name}</td>
+                    <td className="px-3 py-2">{row.unit}</td>
+                    <td className="px-3 py-2 text-right">{row.quantity}</td>
+                    <td className="px-3 py-2 text-right">{row.orderCount}</td>
+                    <td className="px-3 py-2 text-right">{formatUsd(row.costUsd, 4)}</td>
+                    <td className="px-3 py-2 text-right">{formatVnd(row.costVnd)}</td>
+                    <td className="px-3 py-2 text-right">{formatVnd(row.chargeVnd)}</td>
+                    <td className="px-3 py-2 text-right">{formatUsd(row.chargeUsd)}</td>
+                  </tr>
+                ))}
+                {data.rows.length === 0 && (
+                  <tr>
+                    <td colSpan={10} className="px-3 py-8 text-center text-slate-500">
+                      Không có đơn eSIM B2C hoàn tất trong kỳ
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+              {data.rows.length > 0 && (
+                <tfoot>
+                  <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold text-slate-900">
+                    <td className="px-3 py-2" colSpan={4}>
+                      Tổng
+                    </td>
+                    <td className="px-3 py-2 text-right">{data.totals.quantity}</td>
+                    <td className="px-3 py-2 text-right">{data.totals.orderCount}</td>
+                    <td className="px-3 py-2 text-right">{formatUsd(data.totals.costUsd, 4)}</td>
+                    <td className="px-3 py-2 text-right">{formatVnd(data.totals.costVnd)}</td>
+                    <td className="px-3 py-2 text-right">{formatVnd(data.totals.chargeVnd)}</td>
+                    <td className="px-3 py-2 text-right">{formatUsd(data.totals.chargeUsd)}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** HĐ đầu ra thẻ/nạp (eSale lane) — tab % GTGT động. */
+export function FinanceRetailCardsPanel() {
   const { dateFrom, dateTo } = useFinanceDates();
   const [rates, setRates] = useState<number[]>([]);
   const [vatTab, setVatTab] = useState<string>('');
@@ -297,7 +418,7 @@ export function FinanceRetailOutputPanel() {
     <div className="space-y-4">
       {rates.length > 0 && (
         <TabStrip
-          ariaLabel="Thuế suất HĐ đầu ra"
+          ariaLabel="Thuế suất HĐ đầu ra thẻ"
           active={vatTab}
           onSelect={setVatTab}
           items={rates.map((pct) => ({
@@ -309,7 +430,7 @@ export function FinanceRetailOutputPanel() {
 
       <p className="text-sm text-slate-600">
         Người mua: <strong>Khách lẻ</strong>. Tab theo % GTGT thực tế trong kỳ (cấu hình e-invoice + ngày
-        đơn). Không gồm đại lý và không gồm phí cổng. Chiết khấu:{' '}
+        đơn). Chỉ thẻ / nạp / data — eSIM xem tab eSIM. Chiết khấu:{' '}
         <strong>Không có chiết khấu</strong>.
       </p>
 
@@ -324,7 +445,7 @@ export function FinanceRetailOutputPanel() {
       {error && <p className="text-sm text-red-600">{error}</p>}
       {loading && <p className="text-sm text-slate-500">Đang tải…</p>}
       {!loading && rates.length === 0 && !error && (
-        <p className="text-sm text-slate-500">Không có đơn bán lẻ hoàn tất trong kỳ.</p>
+        <p className="text-sm text-slate-500">Không có đơn bán lẻ thẻ hoàn tất trong kỳ.</p>
       )}
 
       {data && (
@@ -393,12 +514,136 @@ export function FinanceRetailOutputPanel() {
                 Theo kỳ lọc {formatInvoicePeriod(data.dateFrom, data.dateTo)}
               </p>
               <p className="text-slate-700">
-                Số tiền viết bằng chữ:{' '}
-                <strong>{data.amountInWords}</strong>
+                Số tiền viết bằng chữ: <strong>{data.amountInWords}</strong>
               </p>
             </div>
           </div>
         </Card>
+      )}
+    </div>
+  );
+}
+
+/** @deprecated Use FinanceRetailCardsPanel — kept for existing imports. */
+export function FinanceRetailOutputPanel() {
+  return <FinanceRetailCardsPanel />;
+}
+
+export function FinanceEsimRetailOutputPanel() {
+  const { dateFrom, dateTo } = useFinanceDates();
+  const [data, setData] = useState<VatEsimRetailOutputPack | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await financeApi.getVatEsimRetailOutput(dateFrom, dateTo));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không tải được HĐ đầu ra eSIM');
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, [dateFrom, dateTo]);
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-600">
+        Người mua: <strong>Khách lẻ</strong>. HĐ GTGT đầu ra eSIM theo thuế suất dòng ESIM (e-invoice +
+        ngày đơn). Không gồm đại lý / MOCK. Giá vốn NCC xem <strong>Đối soát Airalo</strong>.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" onClick={() => void load()} disabled={loading}>
+          {loading ? 'Đang tải…' : 'Tải lại'}
+        </Button>
+      </div>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {loading && !data && <p className="text-sm text-slate-500">Đang tải…</p>}
+      {data && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <StatCard label="Trước thuế" value={<Money value={data.totals.amountExclVat} />} />
+            <StatCard label="Thuế GTGT" value={<Money value={data.totals.vatAmount} />} />
+            <StatCard label="Doanh thu (có VAT)" value={<Money value={data.totals.amountInclVat} />} />
+          </div>
+          <Card className="overflow-x-auto p-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+              <div className="text-sm font-semibold">
+                HÓA ĐƠN GTGT · eSIM · Buyer: {data.buyerName}
+              </div>
+              <div className="text-sm text-slate-600">
+                Kỳ lọc: <strong>{formatInvoicePeriod(data.dateFrom, data.dateTo)}</strong>
+              </div>
+            </div>
+            <table className="min-w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-3 py-2">STT</th>
+                  <th className="px-3 py-2">SKU</th>
+                  <th className="px-3 py-2">Tên hàng hóa, dịch vụ</th>
+                  <th className="px-3 py-2">ĐVT</th>
+                  <th className="px-3 py-2 text-right">Số lượng</th>
+                  <th className="px-3 py-2 text-right">Đơn giá</th>
+                  <th className="px-3 py-2 text-right">Thành tiền</th>
+                  <th className="px-3 py-2 text-right">Thuế suất GTGT</th>
+                  <th className="px-3 py-2 text-right">Thuế GTGT</th>
+                  <th className="px-3 py-2 text-right">Cộng</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((row) => (
+                  <tr key={`${row.sku}-${row.stt}`} className="border-t border-slate-100">
+                    <td className="px-3 py-2">{row.stt}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{row.sku}</td>
+                    <td className="px-3 py-2">{row.name}</td>
+                    <td className="px-3 py-2">{row.unit}</td>
+                    <td className="px-3 py-2 text-right">{row.quantity}</td>
+                    <td className="px-3 py-2 text-right">{formatInvoiceUnitPrice(row.unitPriceExclVat)}</td>
+                    <td className="px-3 py-2 text-right">{formatInvoiceAmount(row.amountExclVat)}</td>
+                    <td className="px-3 py-2 text-right">{row.vatRatePct}%</td>
+                    <td className="px-3 py-2 text-right">{formatInvoiceAmount(row.vatAmount)}</td>
+                    <td className="px-3 py-2 text-right font-medium">
+                      {formatInvoiceAmount(row.amountInclVat)}
+                    </td>
+                  </tr>
+                ))}
+                {data.rows.length === 0 && (
+                  <tr>
+                    <td colSpan={10} className="px-3 py-8 text-center text-slate-500">
+                      Không có đơn eSIM bán lẻ hoàn tất trong kỳ{' '}
+                      {formatInvoicePeriod(data.dateFrom, data.dateTo)}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            <div className="flex justify-end border-t border-slate-200 px-4 py-4">
+              <div className="w-full max-w-md space-y-2 text-sm">
+                <div className="flex justify-between gap-6">
+                  <span>Tổng tiền trước thuế</span>
+                  <span>{formatInvoiceAmount(data.totals.amountExclVat)}</span>
+                </div>
+                <div className="flex justify-between gap-6">
+                  <span>Tổng tiền thuế GTGT</span>
+                  <span>{formatInvoiceAmount(data.totals.vatAmount)}</span>
+                </div>
+                <div className="flex justify-between gap-6 border-t border-slate-200 pt-2 font-semibold">
+                  <span>Tổng cộng tiền thanh toán</span>
+                  <span>{formatInvoiceAmount(data.totals.amountInclVat)}</span>
+                </div>
+                <p className="text-slate-700">
+                  Số tiền viết bằng chữ: <strong>{data.amountInWords}</strong>
+                </p>
+              </div>
+            </div>
+          </Card>
+        </>
       )}
     </div>
   );
@@ -422,8 +667,9 @@ export function FinanceGatewayFeePanel() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-600">
-        Layout HĐ phí cổng (MegaPay): đơn giá = phí trước VAT. CardOn chịu phí — khách trả giá bán;
-        phí 0,77% snapshot trên giá bán (charged amount) khớp settlement thu hộ.
+        Layout HĐ phí cổng (MegaPay / SePay): đơn giá = phí trước VAT. CardOn chịu phí — khách trả giá
+        bán; phí 0,77% snapshot trên giá bán (charged amount) khớp settlement thu hộ. PayPal fee CSV
+        xem tab <strong>PayPal fee</strong>.
       </p>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {data && (

@@ -1858,6 +1858,63 @@ export interface VatSupplierPack {
   };
 }
 
+/** Airalo NCC input pack — cost snapshot on completed B2C eSIM (USD/VND tách). */
+export interface VatAiraloSupplierPack {
+  kind: 'AIRALO_SUPPLIER';
+  dateFrom: string;
+  dateTo: string;
+  supplierName: string;
+  rows: Array<{
+    stt: number;
+    providerProductCode: string;
+    name: string;
+    unit: string;
+    quantity: number;
+    orderCount: number;
+    costUsd: number;
+    costVnd: number;
+    chargeVnd: number;
+    chargeUsd: number;
+  }>;
+  totals: {
+    quantity: number;
+    orderCount: number;
+    costUsd: number;
+    costVnd: number;
+    chargeVnd: number;
+    chargeUsd: number;
+  };
+}
+
+/** eSIM retail output VAT pack (customer side). */
+export interface VatEsimRetailOutputPack {
+  kind: 'ESIM_RETAIL_OUTPUT';
+  buyerName: string;
+  dateFrom: string;
+  dateTo: string;
+  rows: Array<{
+    stt: number;
+    sku: string;
+    name: string;
+    productLine: 'ESIM';
+    productLineLabel: string;
+    unit: string;
+    quantity: number;
+    unitPriceExclVat: number;
+    amountExclVat: number;
+    vatRatePct: number;
+    vatAmount: number;
+    amountInclVat: number;
+  }>;
+  totals: {
+    amountExclVat: number;
+    vatAmount: number;
+    amountInclVat: number;
+    quantity: number;
+  };
+  amountInWords: string;
+}
+
 export interface VatRetailOutputPack {
   kind: 'RETAIL_OUTPUT';
   buyerName: string;

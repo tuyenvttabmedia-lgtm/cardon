@@ -882,6 +882,64 @@ export class FinanceRepository {
   }
 
   /**
+   * B2C eSIM orders completed in range — Airalo supplier + eSIM retail VAT packs.
+   * Agent + admin-test excluded. Cards/topup stay on findB2cCompletedOrderItemsForVat.
+   */
+  findB2cCompletedEsimOrderItemsForFinance(fromInclusive: Date, toExclusive: Date) {
+    return this.prisma.orderItem.findMany({
+      where: {
+        variant: { type: ProductVariantType.ESIM },
+        order: {
+          ...ACTIVE_ORDER_WHERE,
+          ...EXCLUDE_ADMIN_TEST_ORDERS,
+          channel: 'B2C',
+          paymentStatus: OrderPaymentStatus.PAID,
+          fulfillmentStatus: FulfillmentStatus.COMPLETED,
+          agentId: null,
+          createdAt: { gte: fromInclusive, lt: toExclusive },
+        },
+      },
+      include: {
+        order: {
+          select: {
+            id: true,
+            orderCode: true,
+            createdAt: true,
+            sellAmount: true,
+            customerPaid: true,
+            paymentFeeAmount: true,
+            providerCost: true,
+            chargeCurrency: true,
+            chargeAmount: true,
+            costCurrency: true,
+            costAmount: true,
+            catalogCurrency: true,
+            catalogAmount: true,
+          },
+        },
+        variant: {
+          select: {
+            id: true,
+            sku: true,
+            name: true,
+            sellPrice: true,
+          },
+        },
+        esimQuote: {
+          select: {
+            providerProductCode: true,
+            providerMode: true,
+            costCurrency: true,
+            costAmount: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: FINANCE_MAX_INTERNAL_QUERY_ROWS,
+    });
+  }
+
+  /**
    * B2C retail card/topup orders completed in range — source for eSale VAT packs.
    * Agent + eSIM excluded (eSIM has its own finance lane).
    */

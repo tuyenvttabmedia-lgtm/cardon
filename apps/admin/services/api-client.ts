@@ -1953,10 +1953,22 @@ export const financeApi = {
     if (opts?.vatRatePct != null) q.set('vatRatePct', String(opts.vatRatePct));
     return apiRequest<import('@/types/api').VatSupplierPack>(`/admin/finance/vat/supplier?${q}`);
   },
+  getVatAiraloSupplier(dateFrom: string, dateTo: string) {
+    const q = new URLSearchParams({ dateFrom, dateTo });
+    return apiRequest<import('@/types/api').VatAiraloSupplierPack>(
+      `/admin/finance/vat/airalo-supplier?${q}`,
+    );
+  },
   getVatRetailOutput(dateFrom: string, dateTo: string, vatRatePct: number) {
     const q = new URLSearchParams({ dateFrom, dateTo, vatRatePct: String(vatRatePct) });
     return apiRequest<import('@/types/api').VatRetailOutputPack>(
       `/admin/finance/vat/retail-output?${q}`,
+    );
+  },
+  getVatEsimRetailOutput(dateFrom: string, dateTo: string) {
+    const q = new URLSearchParams({ dateFrom, dateTo });
+    return apiRequest<import('@/types/api').VatEsimRetailOutputPack>(
+      `/admin/finance/vat/esim-retail-output?${q}`,
     );
   },
   getVatGatewayFee(dateFrom: string, dateTo: string) {

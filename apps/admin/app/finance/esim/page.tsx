@@ -1,56 +1,31 @@
 'use client';
 
+import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback } from 'react';
-import { FinanceEsimPaypalPanel } from '@/components/finance/FinanceEsimPaypalPanel';
 import { FinanceEsimRevenuePanel } from '@/components/finance/FinanceEsimRevenuePanel';
-import { Button } from '@/components/ui/Form';
 
-type EsimFinanceTab = 'revenue' | 'paypal';
-
-function FinanceEsimTabs() {
+/** Legacy ?tab=paypal → Phí cổng TT. */
+function FinanceEsimRevenuePageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const tab: EsimFinanceTab = searchParams.get('tab') === 'paypal' ? 'paypal' : 'revenue';
 
-  const selectTab = useCallback(
-    (next: EsimFinanceTab) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (next === 'paypal') params.set('tab', 'paypal');
-      else params.delete('tab');
-      const qs = params.toString();
-      router.replace(qs ? `/finance/esim?${qs}` : '/finance/esim', { scroll: false });
-    },
-    [router, searchParams],
-  );
+  useEffect(() => {
+    if (searchParams.get('tab') === 'paypal') {
+      router.replace('/finance/gateway-fee?tab=paypal');
+    }
+  }, [router, searchParams]);
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant={tab === 'revenue' ? 'primary' : 'secondary'}
-          onClick={() => selectTab('revenue')}
-        >
-          Doanh thu
-        </Button>
-        <Button
-          size="sm"
-          variant={tab === 'paypal' ? 'primary' : 'secondary'}
-          onClick={() => selectTab('paypal')}
-        >
-          PayPal fee
-        </Button>
-      </div>
-      {tab === 'revenue' ? <FinanceEsimRevenuePanel /> : <FinanceEsimPaypalPanel />}
-    </div>
-  );
+  if (searchParams.get('tab') === 'paypal') {
+    return <div className="text-sm text-slate-500">Đang chuyển sang Phí cổng TT…</div>;
+  }
+
+  return <FinanceEsimRevenuePanel />;
 }
 
 export default function FinanceEsimPage() {
   return (
     <Suspense fallback={<div className="text-sm text-slate-500">Đang tải…</div>}>
-      <FinanceEsimTabs />
+      <FinanceEsimRevenuePageInner />
     </Suspense>
   );
 }

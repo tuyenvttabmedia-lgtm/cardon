@@ -30,11 +30,13 @@ export function financePresetRange(preset: FinanceQuickPreset): { from: string; 
   return { from: start, to: today };
 }
 
-/** Đối soát eSale + HĐ đầu ra bán lẻ: mặc định Hôm qua. */
+/** Đối soát eSale/Airalo + HĐ đầu ra bán lẻ: mặc định Hôm qua. */
 export function isFinanceYesterdayDefaultPath(pathname: string): boolean {
   return (
     pathname === '/finance/supplier' ||
     pathname.startsWith('/finance/supplier/') ||
+    pathname === '/finance/airalo' ||
+    pathname.startsWith('/finance/airalo/') ||
     pathname === '/finance/retail' ||
     pathname.startsWith('/finance/retail/')
   );
