@@ -1,10 +1,21 @@
 /**
  * VAT invoice math for CardOn retail finance (B2C).
  * Unit prices on output invoices are always before VAT.
+ *
+ * Prefer `resolveVatRatePctForLine` (e-invoice settings + InvDate) over static
+ * `vatRateForLine` / `VAT_RATE_BY_LINE` when building admin packs.
  */
+
+import {
+  DEFAULT_EINVOICE_LINES,
+  type EInvoiceLine,
+  type EInvoiceLineConfig,
+  vatRatePctFor,
+} from '../../einvoice/entities/einvoice-settings';
 
 export type VatProductLine = 'TOPUP' | 'PHONE_CARD' | 'GAME_CARD' | 'DATA' | 'OTHER';
 
+/** Legacy static defaults (GAME 8% preferential era). Prefer date-aware resolve. */
 export const VAT_RATE_BY_LINE: Record<VatProductLine, number> = {
   TOPUP: 0.1,
   PHONE_CARD: 0.1,
@@ -40,6 +51,40 @@ export function mapHomeServiceToVatLine(homeService: string | null | undefined):
   }
 }
 
+export function mapVatProductLineToEInvoiceLine(
+  line: VatProductLine,
+): EInvoiceLine | null {
+  switch (line) {
+    case 'TOPUP':
+      return 'TOPUP';
+    case 'PHONE_CARD':
+      return 'PHONE_CARD';
+    case 'GAME_CARD':
+      return 'GAME_CARD';
+    case 'DATA':
+      return 'DATA';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Date-aware VAT % for a finance product line (Vietnam calendar `yyyy-MM-dd`).
+ * Uses e-invoice line configs (`vatRateUntil` / `vatRateAfterPct`).
+ */
+export function resolveVatRatePctForLine(
+  line: VatProductLine,
+  invDate: string,
+  lines: Record<EInvoiceLine, EInvoiceLineConfig> = DEFAULT_EINVOICE_LINES,
+): number {
+  const eLine = mapVatProductLineToEInvoiceLine(line);
+  if (!eLine) {
+    return Math.round(VAT_RATE_BY_LINE[line] * 100);
+  }
+  return vatRatePctFor(lines[eLine], invDate);
+}
+
+/** @deprecated Prefer resolveVatRatePctForLine — static snapshot only. */
 export function vatRateForLine(line: VatProductLine): number {
   return VAT_RATE_BY_LINE[line];
 }

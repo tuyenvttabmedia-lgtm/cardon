@@ -39,6 +39,7 @@ import {
   PaypalFeeMatchListQueryDto,
   PaypalFeeMatchResolveDto,
   VatDailyQueryDto,
+  VatSupplierQueryDto,
   VatRetailOutputQueryDto,
 } from '../dto/finance.dto';
 import { FINANCE_AUDIT_ACTIONS, FINANCE_PERMISSIONS } from '../entities/finance.constants';
@@ -80,9 +81,15 @@ export class FinanceController {
     private readonly paypalFeeReconcileService: PaypalFeeReconcileService,
   ) {}
 
+  @Get('vat/rates')
+  @Permissions(FINANCE_PERMISSIONS.VIEW)
+  vatRates(@Query() query: VatDailyQueryDto) {
+    return this.vatDailyService.getAvailableRates(query);
+  }
+
   @Get('vat/supplier')
   @Permissions(FINANCE_PERMISSIONS.VIEW)
-  vatSupplier(@Query() query: VatDailyQueryDto) {
+  vatSupplier(@Query() query: VatSupplierQueryDto) {
     return this.vatDailyService.getSupplierPack(query);
   }
 

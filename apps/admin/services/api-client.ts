@@ -1941,12 +1941,19 @@ export const financeApi = {
     const csv = await apiRequest<string>(`/admin/finance/export/providers/transactions?${q}`);
     downloadBlob(csv, `provider-transactions-${Date.now()}.csv`);
   },
-  getVatSupplier(dateFrom: string, dateTo: string, productLine?: string) {
+  getVatRates(dateFrom: string, dateTo: string) {
     const q = new URLSearchParams({ dateFrom, dateTo });
-    if (productLine) q.set('productLine', productLine);
+    return apiRequest<import('@/types/api').VatAvailableRates>(
+      `/admin/finance/vat/rates?${q}`,
+    );
+  },
+  getVatSupplier(dateFrom: string, dateTo: string, opts?: { productLine?: string; vatRatePct?: number }) {
+    const q = new URLSearchParams({ dateFrom, dateTo });
+    if (opts?.productLine) q.set('productLine', opts.productLine);
+    if (opts?.vatRatePct != null) q.set('vatRatePct', String(opts.vatRatePct));
     return apiRequest<import('@/types/api').VatSupplierPack>(`/admin/finance/vat/supplier?${q}`);
   },
-  getVatRetailOutput(dateFrom: string, dateTo: string, vatRatePct: 8 | 10) {
+  getVatRetailOutput(dateFrom: string, dateTo: string, vatRatePct: number) {
     const q = new URLSearchParams({ dateFrom, dateTo, vatRatePct: String(vatRatePct) });
     return apiRequest<import('@/types/api').VatRetailOutputPack>(
       `/admin/finance/vat/retail-output?${q}`,
