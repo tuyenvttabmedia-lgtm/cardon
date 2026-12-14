@@ -15,12 +15,13 @@ import {
 } from './FinanceDateContext';
 
 const SECTIONS = [
-  { href: '/finance/esim', label: 'eSIM', exact: false },
-  { href: '/finance/supplier', label: 'Đối soát eSale', exact: false },
-  { href: '/finance/retail', label: 'HĐ đầu ra bán lẻ', exact: false },
-  { href: '/finance/einvoice', label: 'HĐ điện tử MISA', exact: false },
-  { href: '/finance/gateway-fee', label: 'Phí cổng TT', exact: false },
-  { href: '/finance/summary', label: 'Tổng hợp tháng', exact: false },
+  { href: '/finance/supplier', label: 'Đối soát eSale' },
+  { href: '/finance/airalo', label: 'Đối soát Airalo' },
+  { href: '/finance/retail', label: 'HĐ bán lẻ' },
+  { href: '/finance/esim', label: 'Doanh thu eSIM' },
+  { href: '/finance/gateway-fee', label: 'Phí cổng TT' },
+  { href: '/finance/einvoice', label: 'HĐ điện tử MISA' },
+  { href: '/finance/summary', label: 'Tổng hợp tháng' },
 ];
 
 const DATE_PRESETS: Array<[FinanceQuickPreset, string]> = [
@@ -30,6 +31,25 @@ const DATE_PRESETS: Array<[FinanceQuickPreset, string]> = [
   ['month', vi.finance.filterThisMonth],
   ['lastMonth', vi.finance.filterLastMonth],
 ];
+
+function financeSubtitle(pathname: string): string {
+  if (pathname === '/finance/airalo' || pathname.startsWith('/finance/airalo/')) {
+    return 'Đầu vào NCC Airalo — giá vốn snapshot theo đơn eSIM hoàn tất. USD/VND tách, không FX trên báo cáo này.';
+  }
+  if (pathname === '/finance/esim' || pathname.startsWith('/finance/esim/')) {
+    return 'Doanh thu eSIM theo cổng (SePay / PayPal SUCCESS). VND/USD tách. Không trộn VAT thẻ game.';
+  }
+  if (pathname === '/finance/gateway-fee' || pathname.startsWith('/finance/gateway-fee/')) {
+    return 'Phí cổng thanh toán — MegaPay/SePay (HĐ phí) và đối soát PayPal fee CSV.';
+  }
+  if (pathname === '/finance/einvoice' || pathname.startsWith('/finance/einvoice/')) {
+    return 'Hóa đơn điện tử MISA tự xuất cho đơn bán lẻ đã giao (thẻ, nạp, data, eSIM VND). Không gồm đại lý / đơn yêu cầu HĐ công ty.';
+  }
+  if (pathname === '/finance/retail' || pathname.startsWith('/finance/retail/')) {
+    return 'Hóa đơn GTGT đầu ra bán lẻ — tab Thẻ (eSale) và tab eSIM. Không gồm đại lý.';
+  }
+  return 'Hóa đơn GTGT theo ngày — đối soát NCC · bán lẻ · phí cổng · tổng hợp. Không gồm đại lý.';
+}
 
 function FinanceDateBar() {
   const { dateFrom, dateTo, preset, applyPreset, setDateFrom, setDateTo } = useFinanceDates();
@@ -70,7 +90,7 @@ function FinanceDateBar() {
   );
 }
 
-/** Khi vào tab eSale / HĐ đầu ra từ tab khác → reset về Hôm qua. */
+/** Khi vào tab đối soát / HĐ đầu ra từ tab khác → reset về Hôm qua. */
 function FinanceTabDateDefaultSync({ pathname }: { pathname: string }) {
   const { applyPreset } = useFinanceDates();
   const wantsYesterday = isFinanceYesterdayDefaultPath(pathname);
@@ -102,20 +122,13 @@ function FinanceNav() {
 
 function FinanceShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isEsim = pathname === '/finance/esim' || pathname.startsWith('/finance/esim/');
   const isEInvoice = pathname === '/finance/einvoice' || pathname.startsWith('/finance/einvoice/');
   return (
     <div className="space-y-4">
       <FinanceTabDateDefaultSync pathname={pathname} />
       <div>
         <h1 className="text-xl font-semibold text-slate-900">{vi.finance.title}</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {isEsim
-            ? 'Lane eSIM — Doanh thu (F1) và đối soát PayPal fee CSV (F3). VND/USD tách. Không trộn VAT/Profit thẻ game.'
-            : isEInvoice
-              ? 'Hóa đơn điện tử MISA tự xuất cho đơn bán lẻ đã giao (thẻ, nạp, data, eSIM VND). Không gồm đại lý / đơn yêu cầu HĐ công ty.'
-              : 'Hóa đơn GTGT theo ngày — eSale · bán lẻ (tách 10%/8%) · phí cổng · tổng hợp. Không gồm đại lý / eSIM.'}
-        </p>
+        <p className="mt-1 text-sm text-slate-500">{financeSubtitle(pathname)}</p>
       </div>
       <FinanceNav />
       {!isEInvoice && <FinanceDateBar />}

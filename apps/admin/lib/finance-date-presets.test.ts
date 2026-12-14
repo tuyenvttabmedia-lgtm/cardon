@@ -30,10 +30,12 @@ describe('financePresetRange', () => {
 });
 
 describe('finance tab date defaults', () => {
-  it('defaults eSale + retail tabs to yesterday', () => {
+  it('defaults eSale + Airalo + retail tabs to yesterday', () => {
     expect(isFinanceYesterdayDefaultPath('/finance/supplier')).toBe(true);
+    expect(isFinanceYesterdayDefaultPath('/finance/airalo')).toBe(true);
     expect(isFinanceYesterdayDefaultPath('/finance/retail')).toBe(true);
     expect(financeDefaultPresetForPath('/finance/supplier')).toBe('yesterday');
+    expect(financeDefaultPresetForPath('/finance/airalo')).toBe('yesterday');
     expect(financeDefaultPresetForPath('/finance/retail')).toBe('yesterday');
   });
 

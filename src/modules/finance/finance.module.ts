@@ -40,6 +40,7 @@ import { ProviderReconcileService } from './services/provider-reconcile.service'
 
 import { ReconcileReportService } from './services/reconcile-report.service';
 import { VatDailyService } from './services/vat-daily.service';
+import { EsimFinanceVatService } from './services/esim-finance-vat.service';
 
 @Module({
   imports: [AuthModule, forwardRef(() => ProviderModule), EsimModule],
@@ -62,6 +63,7 @@ import { VatDailyService } from './services/vat-daily.service';
     InvoiceService,
     ExportService,
     VatDailyService,
+    EsimFinanceVatService,
   ],
   exports: [FinanceRepository, FinanceAuditService, InvoiceService, AgentStatementService, ExportService],
 })

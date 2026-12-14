@@ -59,6 +59,7 @@ import { ProviderReconcileService } from '../services/provider-reconcile.service
 import { ProviderOperationsService } from '../services/provider-operations.service';
 import { ReconcileReportService } from '../services/reconcile-report.service';
 import { VatDailyService } from '../services/vat-daily.service';
+import { EsimFinanceVatService } from '../services/esim-finance-vat.service';
 
 @Controller('admin/finance')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -76,6 +77,7 @@ export class FinanceController {
     private readonly invoiceService: InvoiceService,
     private readonly exportService: ExportService,
     private readonly vatDailyService: VatDailyService,
+    private readonly esimFinanceVatService: EsimFinanceVatService,
     private readonly esimAdminService: EsimAdminService,
     private readonly financeAuditService: FinanceAuditService,
     private readonly paypalFeeReconcileService: PaypalFeeReconcileService,
@@ -91,6 +93,18 @@ export class FinanceController {
   @Permissions(FINANCE_PERMISSIONS.VIEW)
   vatSupplier(@Query() query: VatSupplierQueryDto) {
     return this.vatDailyService.getSupplierPack(query);
+  }
+
+  @Get('vat/airalo-supplier')
+  @Permissions(FINANCE_PERMISSIONS.VIEW)
+  vatAiraloSupplier(@Query() query: VatDailyQueryDto) {
+    return this.esimFinanceVatService.getAiraloSupplierPack(query);
+  }
+
+  @Get('vat/esim-retail-output')
+  @Permissions(FINANCE_PERMISSIONS.VIEW)
+  vatEsimRetailOutput(@Query() query: VatDailyQueryDto) {
+    return this.esimFinanceVatService.getEsimRetailOutputPack(query);
   }
 
   @Get('vat/retail-output')
