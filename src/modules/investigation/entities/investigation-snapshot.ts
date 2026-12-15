@@ -37,6 +37,15 @@ export type SnapshotOrder = {
   sellAmount: Decimalish;
   channel: string;
   guestEmail: string | null;
+  guestPhone?: string | null;
+  isGuestOrder?: boolean;
+  clientTrace?: unknown;
+  user?: {
+    id: string;
+    email: string | null;
+    fullName: string | null;
+    phone: string | null;
+  } | null;
   paymentGateway: string | null;
   paymentMethodCode: string | null;
   createdAt: Date | string;
@@ -73,6 +82,63 @@ export type SnapshotOrder = {
     provider?: { code: string; name: string } | null;
   }>;
 };
+
+function readClientTrace(raw: unknown): {
+  customerId: string | null;
+  customerEmail: string | null;
+  phone: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  locale: string | null;
+} {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      customerId: null,
+      customerEmail: null,
+      phone: null,
+      ipAddress: null,
+      userAgent: null,
+      locale: null,
+    };
+  }
+  const t = raw as Record<string, unknown>;
+  const str = (key: string) => {
+    const v = t[key];
+    return typeof v === 'string' && v.trim() ? v.trim() : null;
+  };
+  return {
+    customerId: str('customerId'),
+    customerEmail: str('customerEmail'),
+    phone: str('phone'),
+    ipAddress: str('ipAddress'),
+    userAgent: str('userAgent'),
+    locale: str('locale'),
+  };
+}
+
+/** Customer/account facts for partner PDF — no secrets. */
+export function buildCustomerAccount(order: SnapshotOrder) {
+  const trace = readClientTrace(order.clientTrace);
+  const email =
+    order.guestEmail?.trim() ||
+    order.user?.email?.trim() ||
+    trace.customerEmail ||
+    null;
+  const phone =
+    order.guestPhone?.trim() || order.user?.phone?.trim() || trace.phone || null;
+  const fullName = order.user?.fullName?.trim() || null;
+  const registered = Boolean(order.user?.id) && order.isGuestOrder !== true;
+  return {
+    email,
+    fullName,
+    phone,
+    ipAddress: trace.ipAddress,
+    userAgent: trace.userAgent,
+    locale: trace.locale,
+    accountType: registered ? 'REGISTERED' : 'GUEST',
+    userId: order.user?.id ?? trace.customerId,
+  };
+}
 
 function money(v: Decimalish): string {
   if (v == null) return '';
@@ -172,6 +238,8 @@ export function buildCaseSnapshot(input: {
     })),
   });
 
+  const customer = buildCustomerAccount(input.order);
+
   return {
     generatedAt: new Date().toISOString(),
     caseCode: input.caseCode,
@@ -181,6 +249,7 @@ export function buildCaseSnapshot(input: {
     reason: input.reason,
     purpose:
       'Xác nhận đơn hàng CardOn đã thanh toán và đã giao sản phẩm thẻ điện tử; sản phẩm số đã phát hành nên không thể thu hồi.',
+    customer,
     order: {
       id: input.order.id,
       orderCode: input.order.orderCode,
@@ -190,7 +259,8 @@ export function buildCaseSnapshot(input: {
       customerPaid: money(input.order.customerPaid),
       sellAmount: money(input.order.sellAmount),
       channel: input.order.channel,
-      guestEmail: input.order.guestEmail,
+      guestEmail: customer.email,
+      guestPhone: customer.phone,
       paymentGateway: input.order.paymentGateway,
       paymentMethodCode: input.order.paymentMethodCode,
       createdAt: iso(input.order.createdAt),
