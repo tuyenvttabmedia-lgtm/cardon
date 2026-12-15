@@ -248,7 +248,7 @@ export function buildCaseSnapshot(input: {
     counterpartyRequestCode: input.counterpartyRequestCode,
     reason: input.reason,
     purpose:
-      'Xác nhận đơn hàng CardOn đã thanh toán và đã giao sản phẩm thẻ điện tử; sản phẩm số đã phát hành nên không thể thu hồi.',
+      'CardOn xác nhận đơn hàng đã thanh toán thành công và đã giao sản phẩm số. Sản phẩm đã phát hành không thể thu hồi.',
     customer,
     order: {
       id: input.order.id,
