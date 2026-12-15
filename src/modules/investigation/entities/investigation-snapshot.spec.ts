@@ -1,6 +1,7 @@
 import { InvestigationChannel, InvestigationReconcileFieldStatus } from '@prisma/client';
 import {
   buildCaseSnapshot,
+  buildCustomerAccount,
   sanitizeGatewayResponse,
   seedReconcileRows,
 } from './investigation-snapshot';
@@ -37,6 +38,13 @@ describe('investigation snapshot', () => {
         sellAmount: '100000',
         channel: 'WEB',
         guestEmail: 'a@b.c',
+        guestPhone: '0901234567',
+        isGuestOrder: true,
+        clientTrace: {
+          ipAddress: '203.0.113.10',
+          userAgent: 'Mozilla/5.0',
+          locale: 'vi',
+        },
         paymentGateway: 'MEGAPAY',
         paymentMethodCode: 'ATM',
         createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -66,6 +74,46 @@ describe('investigation snapshot', () => {
     expect(snap.purpose).toContain('không thể thu hồi');
     expect(snap.payment.gatewayEvidence).toEqual({ transId: 'GT1' });
     expect(snap.policyNotes.paymentVsFulfillment).toContain('separately');
+    expect(snap.customer).toEqual(
+      expect.objectContaining({
+        email: 'a@b.c',
+        phone: '0901234567',
+        ipAddress: '203.0.113.10',
+        userAgent: 'Mozilla/5.0',
+        accountType: 'GUEST',
+      }),
+    );
+  });
+
+  it('prefers registered user profile over guest placeholders', () => {
+    const account = buildCustomerAccount({
+      id: 'o1',
+      orderCode: 'CO1',
+      paymentStatus: 'PAID',
+      fulfillmentStatus: 'COMPLETED',
+      totalAmount: '1',
+      customerPaid: '1',
+      sellAmount: '1',
+      channel: 'B2C',
+      guestEmail: null,
+      guestPhone: null,
+      isGuestOrder: false,
+      clientTrace: { ipAddress: '198.51.100.2', phone: '0911111111' },
+      user: {
+        id: 'u1',
+        email: 'user@cardon.vn',
+        fullName: 'Nguyen Van A',
+        phone: '0987654321',
+      },
+      paymentGateway: 'MEGAPAY',
+      paymentMethodCode: 'ATM',
+      createdAt: new Date(),
+    });
+    expect(account.email).toBe('user@cardon.vn');
+    expect(account.fullName).toBe('Nguyen Van A');
+    expect(account.phone).toBe('0987654321');
+    expect(account.ipAddress).toBe('198.51.100.2');
+    expect(account.accountType).toBe('REGISTERED');
   });
 
   it('marks SePay-specific columns N/A style for MegaPay bank column', () => {

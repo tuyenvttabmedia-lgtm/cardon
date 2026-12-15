@@ -257,7 +257,8 @@ export class InvestigationPdfService {
       );
     }
 
-    this.section(doc, '01', 'Nội dung yêu cầu đối tác');
+    // Single heading — avoid duplicate "Nội dung yêu cầu đối tác" + "NỘI DUNG YÊU CẦU"
+    this.section(doc, '01', 'Nội dung yêu cầu');
     this.kv(doc, [
       ['Kênh', input.channel === 'BANK_TRANSFER' ? 'Chuyển khoản NH' : 'MegaPay / EPAY'],
       ['Đối tác', input.meta.counterpartyName || '—'],
@@ -269,14 +270,37 @@ export class InvestigationPdfService {
     if (body) {
       this.ensureSpace(doc, 40);
       font(doc, 'regular');
-      doc.fillColor(THEME.muted).fontSize(8).text('NỘI DUNG YÊU CẦU', { continued: false });
-      doc.moveDown(0.2);
-      font(doc, 'regular');
       doc.fillColor(THEME.ink).fontSize(9.5).text(body, { width: contentWidth(doc), lineGap: 2 });
       doc.moveDown(0.5);
     }
 
-    this.section(doc, '02', `Gói xác nhận đơn ${String(order.orderCode ?? '')}`);
+    const customer = (input.snapshot.customer ?? {}) as Record<string, unknown>;
+    const customerEmail =
+      (typeof customer.email === 'string' && customer.email) ||
+      (typeof order.guestEmail === 'string' && order.guestEmail) ||
+      '—';
+    const customerPhone =
+      (typeof customer.phone === 'string' && customer.phone) ||
+      (typeof order.guestPhone === 'string' && order.guestPhone) ||
+      '—';
+    const accountType =
+      customer.accountType === 'REGISTERED' ? 'Tài khoản đăng ký' : 'Khách vãng lai (guest)';
+    const userAgentRaw = typeof customer.userAgent === 'string' ? customer.userAgent : '';
+    const userAgent =
+      userAgentRaw.length > 120 ? `${userAgentRaw.slice(0, 117)}…` : userAgentRaw || '—';
+
+    this.section(doc, '02', 'Thông tin tài khoản khách');
+    this.kv(doc, [
+      ['Email', String(customerEmail)],
+      ['Họ tên', String(customer.fullName ?? '—')],
+      ['Số điện thoại', String(customerPhone)],
+      ['IP đặt hàng', String(customer.ipAddress ?? '—')],
+      ['User-Agent', userAgent],
+      ['Loại tài khoản', accountType],
+      ['Locale', String(customer.locale ?? '—')],
+    ]);
+
+    this.section(doc, '03', `Gói xác nhận đơn ${String(order.orderCode ?? '')}`);
     this.kv(doc, [
       ['Mã đơn CardOn', String(order.orderCode ?? '—')],
       [
@@ -285,7 +309,6 @@ export class InvestigationPdfService {
       ],
       ['Tổng tiền đơn', moneyVn(order.totalAmount as string)],
       ['Khách trả', moneyVn(order.customerPaid as string)],
-      ['Email khách', String(order.guestEmail ?? '—')],
       ['Kênh bán', String(order.channel ?? '—')],
       ['Loại sản phẩm', productSummary],
     ]);
@@ -312,7 +335,7 @@ export class InvestigationPdfService {
       doc.moveDown(0.4);
     }
 
-    this.section(doc, '03', 'Thông tin thanh toán');
+    this.section(doc, '04', 'Thông tin thanh toán');
     this.kv(doc, [
       ['Cổng', String(payment.gateway ?? order.paymentGateway ?? '—')],
       ['Merchant trx Id', String(payment.merchantTrxId ?? payment.paymentReference ?? '—')],
@@ -327,7 +350,7 @@ export class InvestigationPdfService {
       ['Bank ref', String(payment.bankReference ?? payment.bankTransactionId ?? '—')],
     ]);
 
-    this.section(doc, '04', 'Nhật ký xử lý / giao hàng');
+    this.section(doc, '05', 'Nhật ký xử lý / giao hàng');
     this.drawCallout(
       doc,
       'Nhật ký hệ thống CardOn: thanh toán → lấy mã / nạp → giao hàng → email / khách mở xem mã. Đây là bằng chứng xác nhận đã giao sản phẩm số (không kèm PIN).',
@@ -339,7 +362,7 @@ export class InvestigationPdfService {
     this.drawJournal(doc, orderJournal);
 
     if (input.caseJournal?.length) {
-      this.section(doc, '05', 'Nhật ký hồ sơ tra soát');
+      this.section(doc, '06', 'Nhật ký hồ sơ tra soát');
       this.drawJournal(doc, input.caseJournal);
     }
 
@@ -347,7 +370,7 @@ export class InvestigationPdfService {
     if (includeReconcile) {
       this.section(
         doc,
-        input.caseJournal?.length ? '06' : '05',
+        input.caseJournal?.length ? '07' : '06',
         input.channel === InvestigationChannel.BANK_TRANSFER
           ? 'Bảng đối chiếu kỹ thuật CardOn · Cổng · Sao kê NH'
           : 'Bảng đối chiếu kỹ thuật CardOn · MegaPay (nội bộ)',

@@ -395,6 +395,7 @@ export class InvestigationService {
         ...locked,
         purpose: fresh.purpose,
         generatedAt: fresh.generatedAt,
+        customer: fresh.customer,
         order: {
           ...((locked.order as Record<string, unknown>) ?? {}),
           ...fresh.order,

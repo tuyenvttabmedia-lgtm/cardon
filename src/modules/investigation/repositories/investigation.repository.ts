@@ -24,10 +24,21 @@ const CASE_DETAIL_INCLUDE = {
           sellAmount: true,
           channel: true,
           guestEmail: true,
+          guestPhone: true,
+          isGuestOrder: true,
+          clientTrace: true,
           paymentGateway: true,
           paymentMethodCode: true,
           createdAt: true,
           updatedAt: true,
+          user: {
+            select: {
+              id: true,
+              email: true,
+              fullName: true,
+              phone: true,
+            },
+          },
           orderItems: {
             select: {
               quantity: true,
@@ -139,11 +150,22 @@ export class InvestigationRepository {
         sellAmount: true,
         channel: true,
         guestEmail: true,
+        guestPhone: true,
+        isGuestOrder: true,
+        clientTrace: true,
         paymentGateway: true,
         paymentMethodCode: true,
         paymentId: true,
         createdAt: true,
         updatedAt: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+            phone: true,
+          },
+        },
         payments: {
           where: { deletedAt: null },
           orderBy: { createdAt: 'desc' },
