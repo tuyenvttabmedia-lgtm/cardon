@@ -1,4 +1,5 @@
 import type { PaymentGatewayCode } from '@/types/api';
+import { calculateCustomerPaid } from './payment-fee';
 
 export type PublicPaymentMethod = {
   methodCode: string;
@@ -30,20 +31,26 @@ export function methodIcon(methodCode: string): string {
 }
 
 /**
- * Retail checkout fee hint. Absorbed mode → null (UI shows «Miễn phí»).
- * Gross-up mode → short label; exact VND comes from CustomerPriceBreakdown.
+ * Retail checkout fee hint on method cards.
+ * Absorbed → null (UI shows «Miễn phí»).
+ * Gross-up → VND fee only (never show % rates).
  */
 export function formatPaymentFeeHint(
   percentageFee: number,
   fixedFee: number,
   feeBearerMode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP' = 'MERCHANT_ABSORBED',
+  sellPrice?: number | null,
 ): string | null {
   if (feeBearerMode !== 'CUSTOMER_GROSS_UP') return null;
-  if (percentageFee <= 0 && fixedFee <= 0) return null;
-  const parts: string[] = [];
-  if (percentageFee > 0) parts.push(`${percentageFee}%`);
-  if (fixedFee > 0) parts.push(`${fixedFee.toLocaleString('vi-VN')}đ`);
-  return parts.length ? `Phí giao dịch ${parts.join(' + ')}` : null;
+  if (sellPrice == null || !Number.isFinite(sellPrice) || sellPrice <= 0) return null;
+  const { paymentFee } = calculateCustomerPaid(
+    sellPrice,
+    percentageFee,
+    fixedFee,
+    'CUSTOMER_GROSS_UP',
+  );
+  if (paymentFee <= 0) return null;
+  return `Phí giao dịch ${paymentFee.toLocaleString('vi-VN')}đ`;
 }
 
 export function enabledMethods(methods: PublicPaymentMethod[]): PublicPaymentMethod[] {

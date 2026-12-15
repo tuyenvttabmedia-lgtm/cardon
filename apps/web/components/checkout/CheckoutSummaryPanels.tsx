@@ -68,6 +68,7 @@ export function CardOrderSummaryPanel({
             value={paymentMethodCode}
             onChange={onPaymentMethodChange}
             feeBearerMode={feeBearerMode}
+            sellPrice={pricing?.sellPrice}
           />
         ) : (
           <PaymentMethodsEmpty />
@@ -163,6 +164,7 @@ export function TelcoOrderSummaryPanel({
             value={paymentMethodCode}
             onChange={onPaymentMethodChange}
             feeBearerMode={feeBearerMode}
+            sellPrice={pricing?.sellPrice}
           />
         ) : (
           <PaymentMethodsEmpty />

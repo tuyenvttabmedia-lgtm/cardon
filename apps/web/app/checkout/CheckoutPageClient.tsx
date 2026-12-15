@@ -734,6 +734,7 @@ export default function CheckoutPageClient() {
                   setPaymentMethodCode(code);
                 }}
                 feeBearerMode={isEsim ? 'MERCHANT_ABSORBED' : feeBearerMode}
+                sellPrice={isEsim ? null : pricing?.sellPrice}
               />
             ) : (
               <PaymentMethodsEmpty />
