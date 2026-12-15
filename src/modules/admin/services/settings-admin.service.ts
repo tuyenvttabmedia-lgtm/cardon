@@ -206,8 +206,10 @@ export class SettingsAdminService {
     const secret = (this.config.get<string>('airalo.webhookSecret') ?? '').trim();
     const tokenQuery = secret ? `?token=${encodeURIComponent(secret)}` : '';
     const webhookUrl = `${publicUrl}/api/v1/webhooks/airalo/low-data${tokenQuery}`;
+    // Airalo emails "Invalid webhook URL" until partner opts out then opts in again.
+    await this.airalo.optOutLowDataWebhook();
     const result = await this.airalo.optInLowDataWebhook(webhookUrl);
-    return { ...result, webhookUrl };
+    return { ...result, webhookUrl, optedOutFirst: true };
   }
 
   setAiraloPackageLifecycle(id: string, dto: UpdateAiraloPackageLifecycleDto) {
