@@ -91,8 +91,10 @@ function CompactPaymentMethodCard({
         <p className="text-sm font-semibold leading-snug text-cardon-navy">
           {method.displayName}
         </p>
-        {feeHint ? (
-          <p className="mt-1 text-xs leading-snug text-cardon-gray">{feeHint}</p>
+        {feeBearerMode === 'CUSTOMER_GROSS_UP' ? (
+          feeHint ? (
+            <p className="mt-1 text-xs leading-snug text-cardon-gray">{feeHint}</p>
+          ) : null
         ) : (
           <p className="mt-1 text-xs leading-snug text-emerald-700">{t('pay.free')}</p>
         )}
