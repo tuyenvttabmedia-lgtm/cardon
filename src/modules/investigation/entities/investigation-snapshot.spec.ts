@@ -72,6 +72,7 @@ describe('investigation snapshot', () => {
     expect(snap.order.delivered).toBe(false);
     expect(Array.isArray(snap.order.processingJournal)).toBe(true);
     expect(snap.purpose).toContain('không thể thu hồi');
+    expect(snap.purpose).toContain('thanh toán thành công');
     expect(snap.payment.gatewayEvidence).toEqual({ transId: 'GT1' });
     expect(snap.policyNotes.paymentVsFulfillment).toContain('separately');
     expect(snap.customer).toEqual(

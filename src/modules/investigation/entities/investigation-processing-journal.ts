@@ -74,7 +74,7 @@ function orderEventText(event: JournalOrderEvent): string {
     case OrderEventType.EMAIL_SENT:
       return 'Đã gửi email thông báo / mã thẻ tới khách hàng';
     case OrderEventType.PIN_VIEWED:
-      return 'Khách hàng đã mở xem mã thẻ trên hệ thống CardOn (không ghi PIN trong báo cáo)';
+      return 'Khách hàng đã mở xem mã thẻ trên hệ thống CardOn';
     case OrderEventType.TOPUP_SUCCESS:
       return 'Nhà mạng xác nhận nạp tiền thành công';
     case OrderEventType.DATA_SUCCESS:
@@ -182,13 +182,13 @@ export function buildProcessingJournal(input: {
     const first = iso(cards[0]!.createdAt) ?? createdAt;
     events.push({
       at: first,
-      text: `Hệ thống đã phát hành ${cardsIssued} mã thẻ điện tử (đã lưu trên đơn — không kèm PIN)`,
+      text: `Hệ thống đã phát hành ${cardsIssued} mã thẻ điện tử`,
     });
     const last = cards[cards.length - 1]!;
     if (cards.length > 1) {
       events.push({
         at: iso(last.createdAt) ?? first,
-        text: `Hoàn tất phát hành mã thẻ cuối cùng (${cardsIssued}/${cardsIssued})`,
+        text: `Hoàn tất phát hành mã thẻ (${cardsIssued}/${cardsIssued})`,
       });
     }
     const firstView = cards
@@ -198,7 +198,7 @@ export function buildProcessingJournal(input: {
     if (firstView) {
       events.push({
         at: firstView,
-        text: 'Khách hàng đã mở xem mã thẻ trên hệ thống CardOn (không ghi PIN trong báo cáo)',
+        text: 'Khách hàng đã mở xem mã thẻ trên hệ thống CardOn',
       });
     }
   }

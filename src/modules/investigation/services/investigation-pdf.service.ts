@@ -75,7 +75,37 @@ function kindLabel(kind: InvestigationReportKind, channel: InvestigationChannel)
   if (kind === InvestigationReportKind.BANK_REPORT || channel === InvestigationChannel.BANK_TRANSFER) {
     return 'Báo cáo gửi ngân hàng';
   }
-  return 'Báo cáo gửi cổng MegaPay / EPAY';
+  return 'Báo cáo gửi MegaPay / EPAY';
+}
+
+function requestTypeLabel(value: string) {
+  const map: Record<string, string> = {
+    FRAUD_CHECK: 'Khiếu nại gian lận',
+    TRANSACTION_QUERY: 'Tra soát giao dịch',
+    CHARGEBACK: 'Chargeback',
+    OTHER: 'Khác',
+  };
+  return map[value] ?? value;
+}
+
+function statusLabel(value: string) {
+  const map: Record<string, string> = {
+    SUCCESS: 'Thành công',
+    PENDING: 'Đang chờ',
+    FAILED: 'Thất bại',
+    EXPIRED: 'Hết hạn',
+    PAID: 'Đã thanh toán',
+    WAITING_PAYMENT: 'Chờ thanh toán',
+    COMPLETED: 'Hoàn tất',
+    PROCESSING: 'Đang xử lý',
+    REFUNDED: 'Đã hoàn tiền',
+  };
+  return map[value] ?? value;
+}
+
+function formatReportInstant(value: string) {
+  if (!value || value === '—') return '—';
+  return value.replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC');
 }
 
 function contentWidth(doc: PDFKit.PDFDocument) {
@@ -225,7 +255,7 @@ export class InvestigationPdfService {
     const generatedAt = String(input.snapshot.generatedAt ?? new Date().toISOString());
     const purpose = String(
       input.snapshot.purpose ??
-        'Xác nhận đơn hàng CardOn đã thanh toán và đã giao sản phẩm thẻ điện tử; sản phẩm số đã phát hành nên không thể thu hồi.',
+        'CardOn xác nhận đơn hàng đã thanh toán thành công và đã giao sản phẩm số. Sản phẩm đã phát hành không thể thu hồi.',
     );
     const fullPack = input.kind === InvestigationReportKind.FULL_PACK;
     const includeReconcile =
@@ -246,24 +276,23 @@ export class InvestigationPdfService {
     if (delivered) {
       this.drawCallout(
         doc,
-        `CardOn xác nhận đã giao ${cardsIssued || 'đủ'} mã · Loại sản phẩm: ${productSummary} · Sản phẩm số đã phát hành: không thu hồi / không hoàn giao dịch`,
+        `CardOn xác nhận đã giao ${cardsIssued || 'đủ'} mã thẻ. Loại sản phẩm: ${productSummary}. Sản phẩm số đã phát hành không thể thu hồi.`,
         'ok',
       );
     } else {
       this.drawCallout(
         doc,
-        `Trạng thái giao hàng: ${String(order.fulfillmentStatus ?? '—')} · Cần xác nhận trước khi gửi đối tác`,
+        `Trạng thái giao hàng: ${statusLabel(String(order.fulfillmentStatus ?? '—'))}. Cần hoàn tất xác minh trước khi gửi đối tác.`,
         'warn',
       );
     }
 
-    // Single heading — avoid duplicate "Nội dung yêu cầu đối tác" + "NỘI DUNG YÊU CẦU"
     this.section(doc, '01', 'Nội dung yêu cầu');
     this.kv(doc, [
-      ['Kênh', input.channel === 'BANK_TRANSFER' ? 'Chuyển khoản NH' : 'MegaPay / EPAY'],
+      ['Kênh', input.channel === 'BANK_TRANSFER' ? 'Chuyển khoản ngân hàng' : 'MegaPay / EPAY'],
       ['Đối tác', input.meta.counterpartyName || '—'],
       ['Mã yêu cầu', input.meta.counterpartyRequestCode || '—'],
-      ['Loại', input.meta.requestType],
+      ['Loại yêu cầu', requestTypeLabel(input.meta.requestType)],
       ['Lý do', input.meta.reason || '—'],
     ]);
     const body = (input.meta.counterpartyRequestBody || '').trim();
@@ -284,31 +313,34 @@ export class InvestigationPdfService {
       (typeof order.guestPhone === 'string' && order.guestPhone) ||
       '—';
     const accountType =
-      customer.accountType === 'REGISTERED' ? 'Tài khoản đăng ký' : 'Khách vãng lai (guest)';
+      customer.accountType === 'REGISTERED' ? 'Tài khoản đăng ký' : 'Khách vãng lai';
     const userAgentRaw = typeof customer.userAgent === 'string' ? customer.userAgent : '';
     const userAgent =
       userAgentRaw.length > 120 ? `${userAgentRaw.slice(0, 117)}…` : userAgentRaw || '—';
+    const localeRaw = typeof customer.locale === 'string' ? customer.locale : '';
+    const localeLabel =
+      localeRaw === 'vi' ? 'Tiếng Việt' : localeRaw === 'en' ? 'English' : localeRaw || '—';
 
-    this.section(doc, '02', 'Thông tin tài khoản khách');
+    this.section(doc, '02', 'Thông tin tài khoản khách hàng');
     this.kv(doc, [
       ['Email', String(customerEmail)],
-      ['Họ tên', String(customer.fullName ?? '—')],
+      ['Họ và tên', String(customer.fullName ?? '—')],
       ['Số điện thoại', String(customerPhone)],
-      ['IP đặt hàng', String(customer.ipAddress ?? '—')],
-      ['User-Agent', userAgent],
+      ['Địa chỉ IP', String(customer.ipAddress ?? '—')],
+      ['Trình duyệt / thiết bị', userAgent],
       ['Loại tài khoản', accountType],
-      ['Locale', String(customer.locale ?? '—')],
+      ['Ngôn ngữ', localeLabel],
     ]);
 
-    this.section(doc, '03', `Gói xác nhận đơn ${String(order.orderCode ?? '')}`);
+    this.section(doc, '03', `Xác nhận đơn hàng ${String(order.orderCode ?? '')}`);
     this.kv(doc, [
       ['Mã đơn CardOn', String(order.orderCode ?? '—')],
       [
         'Trạng thái',
-        `Thanh toán: ${String(order.paymentStatus ?? '—')} / Giao hàng: ${String(order.fulfillmentStatus ?? '—')}`,
+        `Thanh toán: ${statusLabel(String(order.paymentStatus ?? '—'))} / Giao hàng: ${statusLabel(String(order.fulfillmentStatus ?? '—'))}`,
       ],
       ['Tổng tiền đơn', moneyVn(order.totalAmount as string)],
-      ['Khách trả', moneyVn(order.customerPaid as string)],
+      ['Khách đã thanh toán', moneyVn(order.customerPaid as string)],
       ['Kênh bán', String(order.channel ?? '—')],
       ['Loại sản phẩm', productSummary],
     ]);
@@ -337,23 +369,23 @@ export class InvestigationPdfService {
 
     this.section(doc, '04', 'Thông tin thanh toán');
     this.kv(doc, [
-      ['Cổng', String(payment.gateway ?? order.paymentGateway ?? '—')],
+      ['Cổng thanh toán', String(payment.gateway ?? order.paymentGateway ?? '—')],
       ['Merchant trx Id', String(payment.merchantTrxId ?? payment.paymentReference ?? '—')],
       [
         'Transaction ID',
         String(payment.megapayTransactionId ?? payment.gatewayTransactionId ?? '—'),
       ],
-      ['Số tiền thanh toán', `${moneyVn(payment.amount as string)} ${payment.currency ?? 'VND'}`],
-      ['Trạng thái payment', String(payment.status ?? '—')],
-      ['Paid at', String(payment.paidAt ?? '—')],
-      ['Method', String(payment.methodCode ?? order.paymentMethodCode ?? '—')],
-      ['Bank ref', String(payment.bankReference ?? payment.bankTransactionId ?? '—')],
+      ['Số tiền', `${moneyVn(payment.amount as string)} ${payment.currency ?? 'VND'}`],
+      ['Trạng thái thanh toán', statusLabel(String(payment.status ?? '—'))],
+      ['Thời điểm thanh toán', formatReportInstant(String(payment.paidAt ?? '—'))],
+      ['Phương thức', String(payment.methodCode ?? order.paymentMethodCode ?? '—')],
+      ['Mã tham chiếu ngân hàng', String(payment.bankReference ?? payment.bankTransactionId ?? '—')],
     ]);
 
-    this.section(doc, '05', 'Nhật ký xử lý / giao hàng');
+    this.section(doc, '05', 'Nhật ký xử lý và giao hàng');
     this.drawCallout(
       doc,
-      'Nhật ký hệ thống CardOn: thanh toán → lấy mã / nạp → giao hàng → email / khách mở xem mã. Đây là bằng chứng xác nhận đã giao sản phẩm số (không kèm PIN).',
+      'Nhật ký hệ thống theo trình tự: thanh toán → cấp mã / nạp → giao hàng → thông báo khách hàng. Đây là bằng chứng xác nhận đã giao sản phẩm số.',
       'ok',
     );
     const orderJournal = Array.isArray(order.processingJournal)
@@ -372,21 +404,11 @@ export class InvestigationPdfService {
         doc,
         input.caseJournal?.length ? '07' : '06',
         input.channel === InvestigationChannel.BANK_TRANSFER
-          ? 'Bảng đối chiếu kỹ thuật CardOn · Cổng · Sao kê NH'
+          ? 'Bảng đối chiếu kỹ thuật CardOn · Cổng · Sao kê ngân hàng'
           : 'Bảng đối chiếu kỹ thuật CardOn · MegaPay (nội bộ)',
       );
       this.drawReconcile(doc, input);
     }
-
-    this.ensureSpace(doc, 48);
-    font(doc, 'regular');
-    doc
-      .fillColor(THEME.muted)
-      .fontSize(8)
-      .text(
-        'Lưu ý CardOn: Báo cáo không chứa PIN thẻ, serial plaintext hay secret eSIM. Thành công thanh toán được tách với trạng thái giao hàng. Tải PDF ≠ đã gửi đối tác — chỉ bản ghi “đã gửi” mới xác nhận.',
-        { width: contentWidth(doc) },
-      );
   }
 
   private drawHeader(
@@ -449,7 +471,7 @@ export class InvestigationPdfService {
       doc.fillColor(THEME.muted).fontSize(8);
       textBox(
         doc,
-        'CardOn.vn · Hồ sơ tra soát · Không lộ PIN thẻ',
+        'CardOn.vn · Báo cáo tra soát giao dịch',
         left,
         bottom - 4,
         width * 0.62,
@@ -596,7 +618,7 @@ export class InvestigationPdfService {
       doc.fillColor(THEME.muted).fontSize(8.5);
       textBox(
         doc,
-        `… và ${omitted} sự kiện khác trên hệ thống (đã rút gọn trong bản gửi đối tác).`,
+        `… và ${omitted} sự kiện khác (đã rút gọn trong báo cáo này).`,
         left,
         doc.y + 4,
         width,

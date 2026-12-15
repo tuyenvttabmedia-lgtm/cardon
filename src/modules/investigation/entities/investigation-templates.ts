@@ -1,7 +1,7 @@
 /** Default copy for MegaPay/EPAY bank fraud investigation emails. */
 
 export const MEGAPAY_EPAY_DEFAULT_REASON =
-  'Khách hàng khiếu nại bị lừa đảo/gian lận — EPAY/NH yêu cầu chứng từ phản hồi';
+  'Khách hàng khiếu nại bị lừa đảo/gian lận. EPAY/ngân hàng yêu cầu chứng từ phản hồi.';
 
 export function buildMegapayEpayRequestBody(input: {
   merchantTrxId?: string | null;
@@ -15,9 +15,9 @@ export function buildMegapayEpayRequestBody(input: {
       ? `${String(input.amount).trim()}${input.currency ? ` ${input.currency}` : ' VND'}`
       : '—';
   return [
-    'EPAY nhận được tra soát từ ngân hàng về giao dịch bên dưới — khách hàng khiếu nại bị lừa đảo/gian lận.',
+    'EPAY đã tiếp nhận yêu cầu tra soát từ ngân hàng đối với giao dịch dưới đây. Khách hàng khiếu nại bị lừa đảo/gian lận.',
     '',
-    'Nhờ kiểm tra và cung cấp chứng từ để EPAY có căn cứ phản hồi ngân hàng.',
+    'Đề nghị CardOn kiểm tra và cung cấp chứng từ phản hồi để EPAY có căn cứ trả lời ngân hàng.',
     '',
     'Thông tin giao dịch:',
     `- Merchant trx Id: ${input.merchantTrxId?.trim() || '—'}`,
