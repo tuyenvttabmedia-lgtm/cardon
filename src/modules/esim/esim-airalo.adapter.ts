@@ -310,6 +310,10 @@ export class EsimAiraloAdapter implements EsimProviderPort {
       const parsed = parseAiraloErrorBody(response.body);
       throw new AiraloRequestError(this.safeStatusMessage(response.status, response.body), response.status, parsed);
     }
+    // Opt-out returns 204 with empty body.
+    if (!response.body?.trim()) {
+      return null;
+    }
     return this.readJson(response.body);
   }
 
@@ -476,6 +480,12 @@ export class EsimAiraloAdapter implements EsimProviderPort {
     body.set('iccid', iccid);
     if (input.description?.trim()) body.set('description', input.description.trim());
     return this.send('POST', '/v2/orders/topups', body).then((parsed) => this.readOrder(parsed));
+  }
+
+  /** POST /v2/notifications/opt-out — clear invalid/stale low-data webhook registration. */
+  async optOutLowDataWebhook(): Promise<{ ok: true }> {
+    await this.send('POST', '/v2/notifications/opt-out', JSON.stringify({ type: 'webhook_low_data' }));
+    return { ok: true };
   }
 
   /** POST /v2/notifications/opt-in — low-data webhook (HEAD+POST URL required). */
