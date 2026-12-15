@@ -54,16 +54,19 @@ function CompactPaymentMethodCard({
   selected,
   onSelect,
   feeBearerMode = 'MERCHANT_ABSORBED',
+  sellPrice = null,
 }: {
   method: PublicPaymentMethod;
   selected: boolean;
   onSelect: () => void;
   feeBearerMode?: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
+  sellPrice?: number | null;
 }) {
   const feeHint = formatPaymentFeeHint(
     method.percentageFee,
     method.fixedFee,
     feeBearerMode,
+    sellPrice,
   );
   const t = useT();
 
@@ -103,11 +106,14 @@ export function PaymentMethodPicker({
   value,
   onChange,
   feeBearerMode = 'MERCHANT_ABSORBED',
+  sellPrice = null,
 }: {
   methods: PublicPaymentMethod[];
   value: string | null;
   onChange: (methodCode: string) => void;
   feeBearerMode?: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
+  /** Goods amount — used to show fee in VND (never %). */
+  sellPrice?: number | null;
 }) {
   const t = useT();
   const enabled = methods.filter((m) => m.enabled);
@@ -129,6 +135,7 @@ export function PaymentMethodPicker({
           selected={value === method.methodCode}
           onSelect={() => onChange(method.methodCode)}
           feeBearerMode={feeBearerMode}
+          sellPrice={sellPrice}
         />
       ))}
     </div>
