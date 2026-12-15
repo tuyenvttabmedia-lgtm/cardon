@@ -42,6 +42,7 @@ describe('OrderService', () => {
   let settingsStore: {
     resolvePaymentMethod: jest.Mock;
     getPublicPaymentMethods: jest.Mock;
+    resolvePaymentFeeBearerMode: jest.Mock;
   };
   let orderAuditService: { recordOrderCreated: jest.Mock };
 
@@ -95,6 +96,7 @@ describe('OrderService', () => {
     settingsStore = {
       resolvePaymentMethod: jest.fn().mockReturnValue(defaultPaymentMethod),
       getPublicPaymentMethods: jest.fn().mockReturnValue([defaultPaymentMethod]),
+      resolvePaymentFeeBearerMode: jest.fn().mockReturnValue('MERCHANT_ABSORBED'),
       resolveOrderConfig: jest.fn().mockReturnValue({
         guestMaxOrderAmount: 0,
         customerMaxOrderAmount: 0,
@@ -633,6 +635,7 @@ describe('B3.49 legacy order lanes', () => {
       getPublicPaymentMethods: jest.fn().mockReturnValue([
         { methodCode: 'VIETQR' },
       ]),
+      resolvePaymentFeeBearerMode: jest.fn().mockReturnValue('MERCHANT_ABSORBED'),
       resolveOrderConfig: jest.fn().mockReturnValue({
         guestMaxOrderAmount: 0,
         customerMaxOrderAmount: 0,

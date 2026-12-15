@@ -533,6 +533,12 @@ export class UpdatePaymentMethodsDto {
   methods!: PaymentMethodConfigDto[];
 }
 
+/** Retail only — eSIM ignores this flag. Default MERCHANT_ABSORBED. */
+export class UpdatePaymentFeeBearerDto {
+  @IsIn(['MERCHANT_ABSORBED', 'CUSTOMER_GROSS_UP'])
+  mode!: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
+}
+
 /** 1 USD = rate VND. The service rejects non-positive and over-precise values. */
 export class CreateFxRateDto {
   @IsString()

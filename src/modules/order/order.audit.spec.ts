@@ -106,6 +106,7 @@ describe('Phase 2D.1 Order Integrity Audit', () => {
           getPublicPaymentMethods: jest
             .fn()
             .mockReturnValue([{ methodCode: 'VIETQR' }]),
+          resolvePaymentFeeBearerMode: jest.fn().mockReturnValue('MERCHANT_ABSORBED'),
         } as never,
         { recordOrderCreated: jest.fn() } as never,
         { decrypt: jest.fn() } as never,
@@ -219,6 +220,7 @@ describe('Phase 2D.1 Order Integrity Audit', () => {
           getPublicPaymentMethods: jest
             .fn()
             .mockReturnValue([{ methodCode: 'VIETQR' }]),
+          resolvePaymentFeeBearerMode: jest.fn().mockReturnValue('MERCHANT_ABSORBED'),
         } as never,
         { recordOrderCreated: jest.fn() } as never,
         { decrypt: jest.fn() } as never,
@@ -265,6 +267,7 @@ describe('Phase 2D.1 Order Integrity Audit', () => {
           getPublicPaymentMethods: jest
             .fn()
             .mockReturnValue([{ methodCode: 'VIETQR' }]),
+          resolvePaymentFeeBearerMode: jest.fn().mockReturnValue('MERCHANT_ABSORBED'),
         } as never,
         { recordOrderCreated: jest.fn() } as never,
         { decrypt: jest.fn() } as never,
@@ -426,6 +429,7 @@ describe('Phase 2D.1 Order Integrity Audit', () => {
           getPublicPaymentMethods: jest
             .fn()
             .mockReturnValue([{ methodCode: 'VIETQR' }]),
+          resolvePaymentFeeBearerMode: jest.fn().mockReturnValue('MERCHANT_ABSORBED'),
         } as never,
         { recordOrderCreated: jest.fn() } as never,
         { decrypt: jest.fn() } as never,

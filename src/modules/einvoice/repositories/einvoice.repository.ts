@@ -26,6 +26,7 @@ export const EINVOICE_ORDER_SELECT = {
   guestEmail: true,
   chargeCurrency: true,
   sellAmount: true,
+  customerPaid: true,
   invoiceRequired: true,
   invoiceMetadata: true,
   user: { select: { email: true } },

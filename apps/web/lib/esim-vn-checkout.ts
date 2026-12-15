@@ -38,8 +38,14 @@ export async function fetchPublicPaymentMethods(): Promise<PublicPaymentMethod[]
     throw new Error('Không tải được phương thức thanh toán');
   }
   const payload = await res.json();
-  const raw = (payload?.data ?? payload) as Array<Record<string, unknown>>;
-  if (!Array.isArray(raw)) return [];
+  const envelope = (payload?.data ?? payload) as
+    | Array<Record<string, unknown>>
+    | { methods?: Array<Record<string, unknown>> };
+  const raw = Array.isArray(envelope)
+    ? envelope
+    : Array.isArray(envelope?.methods)
+      ? envelope.methods
+      : [];
   return raw
     .map((item) => ({
       methodCode: String(item.methodCode ?? item.code ?? ''),

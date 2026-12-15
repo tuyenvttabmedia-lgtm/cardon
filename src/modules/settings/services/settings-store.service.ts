@@ -20,6 +20,9 @@ import {
   StoredPaymentRuntime,
   StoredPaymentGatewayRuntime,
   StoredPaymentStrategy,
+  StoredPaymentFeeBearer,
+  StoredPaymentFeeBearerMode,
+  DEFAULT_PAYMENT_FEE_BEARER,
   DEFAULT_PAYMENT_GATEWAY_RUNTIME,
   DEFAULT_PAYMENT_STRATEGY,
   StoredSmtp,
@@ -431,6 +434,24 @@ export class SettingsStoreService implements OnModuleInit {
 
   getPaymentMethodsAdminView(): StoredPaymentMethod[] {
     return this.mergePaymentMethodsConfig();
+  }
+
+  /**
+   * Retail fee bearer only. Default MERCHANT_ABSORBED (prod-safe).
+   * eSIM checkout must not call this for charge amounts.
+   */
+  resolvePaymentFeeBearerMode(): StoredPaymentFeeBearerMode {
+    const stored = this.getStored<StoredPaymentFeeBearer>(SETTINGS_KEYS.PAYMENT_FEE_BEARER);
+    if (stored?.mode === 'CUSTOMER_GROSS_UP') return 'CUSTOMER_GROSS_UP';
+    return DEFAULT_PAYMENT_FEE_BEARER.mode ?? 'MERCHANT_ABSORBED';
+  }
+
+  getPaymentFeeBearerAdminView(): { mode: StoredPaymentFeeBearerMode; source: 'database' | 'default' } {
+    const hasDb = this.hasDbSetting(SETTINGS_KEYS.PAYMENT_FEE_BEARER);
+    return {
+      mode: this.resolvePaymentFeeBearerMode(),
+      source: hasDb ? 'database' : 'default',
+    };
   }
 
   resolvePaymentMethod(methodCode: string): StoredPaymentMethod | null {

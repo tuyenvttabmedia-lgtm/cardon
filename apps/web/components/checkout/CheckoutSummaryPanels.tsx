@@ -20,6 +20,7 @@ export function CardOrderSummaryPanel({
   paymentMethods,
   paymentMethodCode,
   onPaymentMethodChange,
+  feeBearerMode = 'MERCHANT_ABSORBED',
   hasPaymentMethods,
   loading,
   error,
@@ -36,6 +37,7 @@ export function CardOrderSummaryPanel({
   paymentMethods: PublicPaymentMethod[];
   paymentMethodCode: string | null;
   onPaymentMethodChange: (code: string) => void;
+  feeBearerMode?: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
   hasPaymentMethods: boolean;
   loading: boolean;
   error: string | null;
@@ -61,7 +63,12 @@ export function CardOrderSummaryPanel({
       <p className="mt-5 text-sm font-semibold text-cardon-navy">{t('product.payMethod')}</p>
       <div className="mt-2">
         {hasPaymentMethods && paymentMethodCode ? (
-          <PaymentMethodPicker methods={paymentMethods} value={paymentMethodCode} onChange={onPaymentMethodChange} />
+          <PaymentMethodPicker
+            methods={paymentMethods}
+            value={paymentMethodCode}
+            onChange={onPaymentMethodChange}
+            feeBearerMode={feeBearerMode}
+          />
         ) : (
           <PaymentMethodsEmpty />
         )}
@@ -94,6 +101,7 @@ export function TelcoOrderSummaryPanel({
   paymentMethods,
   paymentMethodCode,
   onPaymentMethodChange,
+  feeBearerMode = 'MERCHANT_ABSORBED',
   hasPaymentMethods,
   loading,
   error,
@@ -111,6 +119,7 @@ export function TelcoOrderSummaryPanel({
   paymentMethods: PublicPaymentMethod[];
   paymentMethodCode: string | null;
   onPaymentMethodChange: (code: string) => void;
+  feeBearerMode?: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
   hasPaymentMethods: boolean;
   loading: boolean;
   error: string | null;
@@ -149,7 +158,12 @@ export function TelcoOrderSummaryPanel({
       <p className="mt-5 text-sm font-semibold text-cardon-navy">{t('product.payMethod')}</p>
       <div className="mt-2">
         {hasPaymentMethods && paymentMethodCode ? (
-          <PaymentMethodPicker methods={paymentMethods} value={paymentMethodCode} onChange={onPaymentMethodChange} />
+          <PaymentMethodPicker
+            methods={paymentMethods}
+            value={paymentMethodCode}
+            onChange={onPaymentMethodChange}
+            feeBearerMode={feeBearerMode}
+          />
         ) : (
           <PaymentMethodsEmpty />
         )}

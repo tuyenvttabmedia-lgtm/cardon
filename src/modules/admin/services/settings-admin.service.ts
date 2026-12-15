@@ -34,6 +34,7 @@ import {
   TestSmtpDto,
   UpdatePaymentGatewayDto,
   UpdatePaymentMethodsDto,
+  UpdatePaymentFeeBearerDto,
   UpdatePaymentRuntimeDto,
   UpdatePaymentStrategyDto,
   UpdatePaymentGatewayRuntimeDto,
@@ -105,6 +106,20 @@ export class SettingsAdminService {
       ['methods'],
     );
     return this.getPaymentMethods();
+  }
+
+  getPaymentFeeBearer() {
+    return this.settingsStore.getPaymentFeeBearerAdminView();
+  }
+
+  async updatePaymentFeeBearer(adminId: string, dto: UpdatePaymentFeeBearerDto) {
+    await this.persist(
+      adminId,
+      SETTINGS_KEYS.PAYMENT_FEE_BEARER,
+      { mode: dto.mode } as unknown as Prisma.InputJsonValue,
+      ['mode'],
+    );
+    return this.getPaymentFeeBearer();
   }
 
   getProviderEsale() {

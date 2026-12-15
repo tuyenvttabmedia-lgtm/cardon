@@ -34,6 +34,7 @@ import {
   TestSmtpDto,
   UpdatePaymentGatewayDto,
   UpdatePaymentMethodsDto,
+  UpdatePaymentFeeBearerDto,
   UpdatePaymentRuntimeDto,
   UpdatePaymentStrategyDto,
   UpdatePaymentGatewayRuntimeDto,
@@ -161,6 +162,24 @@ export class SettingsAdminController {
     @Body() dto: UpdatePaymentMethodsDto,
   ) {
     return this.settingsAdminService.updatePaymentMethods(user.id, dto);
+  }
+
+  @Get('payment/fee-bearer')
+  getPaymentFeeBearer() {
+    return this.settingsAdminService.getPaymentFeeBearer();
+  }
+
+  @Put('payment/fee-bearer')
+  @Audit({
+    resource: SystemAuditResource.PAYMENT_GATEWAY,
+    action: SystemAuditAction.UPDATE,
+    snapshot: AuditSnapshotKey.PAYMENT_METHODS,
+  })
+  updatePaymentFeeBearer(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdatePaymentFeeBearerDto,
+  ) {
+    return this.settingsAdminService.updatePaymentFeeBearer(user.id, dto);
   }
 
   @Post('payment/reload')
