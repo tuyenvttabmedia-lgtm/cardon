@@ -53,12 +53,18 @@ function CompactPaymentMethodCard({
   method,
   selected,
   onSelect,
+  feeBearerMode = 'MERCHANT_ABSORBED',
 }: {
   method: PublicPaymentMethod;
   selected: boolean;
   onSelect: () => void;
+  feeBearerMode?: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
 }) {
-  const feeHint = formatPaymentFeeHint(method.percentageFee, method.fixedFee);
+  const feeHint = formatPaymentFeeHint(
+    method.percentageFee,
+    method.fixedFee,
+    feeBearerMode,
+  );
   const t = useT();
 
   return (
@@ -96,10 +102,12 @@ export function PaymentMethodPicker({
   methods,
   value,
   onChange,
+  feeBearerMode = 'MERCHANT_ABSORBED',
 }: {
   methods: PublicPaymentMethod[];
   value: string | null;
   onChange: (methodCode: string) => void;
+  feeBearerMode?: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
 }) {
   const t = useT();
   const enabled = methods.filter((m) => m.enabled);
@@ -120,6 +128,7 @@ export function PaymentMethodPicker({
           method={method}
           selected={value === method.methodCode}
           onSelect={() => onChange(method.methodCode)}
+          feeBearerMode={feeBearerMode}
         />
       ))}
     </div>

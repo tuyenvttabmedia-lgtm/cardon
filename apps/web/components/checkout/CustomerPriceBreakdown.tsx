@@ -17,6 +17,7 @@ export function CustomerPriceBreakdown({
   }
 
   const showDiscount = pricing.discountAmount > 0;
+  const showFee = !pricing.paymentFeeWaived && pricing.paymentFee > 0;
 
   return (
     <dl className="space-y-2 text-sm">
@@ -42,7 +43,11 @@ export function CustomerPriceBreakdown({
       )}
       <div className="flex justify-between gap-4">
         <dt className="text-cardon-gray">Phí giao dịch</dt>
-        <dd className="font-medium text-emerald-700">Miễn phí</dd>
+        {showFee ? (
+          <dd className="font-medium">{formatVnd(pricing.paymentFee)}</dd>
+        ) : (
+          <dd className="font-medium text-emerald-700">Miễn phí</dd>
+        )}
       </div>
       <div className="flex justify-between gap-4 border-t border-gray-100 pt-3 text-base">
         <dt className="font-bold">Tổng thanh toán</dt>

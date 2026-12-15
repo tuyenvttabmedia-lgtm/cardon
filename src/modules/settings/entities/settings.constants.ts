@@ -7,6 +7,8 @@ export const SETTINGS_KEYS = {
   PAYMENT_GATEWAY_MEGAPAY: 'settings.payment.gateway.megapay',
   PAYMENT_GATEWAY_SEPAY: 'settings.payment.gateway.sepay',
   PAYMENT_METHODS: 'settings.payment.methods',
+  /** Retail only: MERCHANT_ABSORBED (default) | CUSTOMER_GROSS_UP. eSIM ignores this. */
+  PAYMENT_FEE_BEARER: 'settings.payment.feeBearer',
   PROVIDER_ESALE: 'settings.provider.esale',
   /** @deprecated eSIM Go retired — use PROVIDER_AIRALO */
   PROVIDER_ESIM_GO: 'settings.provider.esim_go',
@@ -418,6 +420,17 @@ export function createDefaultMaintenanceConfig(): StoredMaintenance {
 export interface StoredPaymentRuntime {
   defaultGateway?: 'MEGAPAY' | 'SEPAY' | 'PAYOS' | 'VNPAY' | 'MOMO' | 'ZALOPAY' | 'NOWPAYMENTS';
 }
+
+/** Retail checkout fee bearer — eSIM paths ignore this setting. */
+export type StoredPaymentFeeBearerMode = 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
+
+export interface StoredPaymentFeeBearer {
+  mode?: StoredPaymentFeeBearerMode;
+}
+
+export const DEFAULT_PAYMENT_FEE_BEARER: StoredPaymentFeeBearer = {
+  mode: 'MERCHANT_ABSORBED',
+};
 
 export type MvpPaymentGatewayCode = 'MEGAPAY' | 'SEPAY';
 

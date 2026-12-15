@@ -9,10 +9,16 @@ import {
   type PublicPaymentMethod,
 } from '@/lib/payment-methods';
 import { normalizeMethodCode } from '@/lib/payment-method-codes';
+import {
+  parsePaymentFeeBearerMode,
+  type PaymentFeeBearerMode,
+} from '@/lib/payment-fee-mode';
 import type { PaymentGatewayCode } from '@/types/api';
 
 export function usePaymentMethods() {
   const [methods, setMethods] = useState<PublicPaymentMethod[]>([]);
+  const [feeBearerMode, setFeeBearerMode] =
+    useState<PaymentFeeBearerMode>('MERCHANT_ABSORBED');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [paymentMethodCode, setPaymentMethodCode] = useState<string | null>(null);
@@ -32,21 +38,31 @@ export function usePaymentMethods() {
         return;
       }
       const payload = await res.json();
-      const raw = (payload?.data ?? payload) as Array<Record<string, unknown>>;
-      const list: PublicPaymentMethod[] = Array.isArray(raw)
-        ? raw.map((item) => ({
-            methodCode: String(item.methodCode ?? item.code ?? ''),
-            displayName: String(item.displayName ?? item.name ?? item.methodCode ?? ''),
-            description: String(item.description ?? ''),
-            iconUrl: (item.iconUrl as string | null) ?? null,
-            logoUrl: (item.logoUrl as string | null) ?? null,
-            enabled: Boolean(item.enabled ?? true),
-            esimEnabled: item.esimEnabled === true,
-            percentageFee: Number(item.percentageFee ?? 0),
-            fixedFee: Number(item.fixedFee ?? 0),
-            gatewayCode: (item.gatewayCode ?? item.gateway ?? 'SEPAY') as PaymentGatewayCode,
-          }))
-        : [];
+      const envelope = (payload?.data ?? payload) as
+        | Array<Record<string, unknown>>
+        | { methods?: Array<Record<string, unknown>>; feeBearerMode?: unknown };
+      const raw = Array.isArray(envelope)
+        ? envelope
+        : Array.isArray(envelope?.methods)
+          ? envelope.methods
+          : [];
+      if (!Array.isArray(envelope) && envelope && typeof envelope === 'object') {
+        setFeeBearerMode(parsePaymentFeeBearerMode(envelope.feeBearerMode));
+      } else {
+        setFeeBearerMode('MERCHANT_ABSORBED');
+      }
+      const list: PublicPaymentMethod[] = raw.map((item) => ({
+        methodCode: String(item.methodCode ?? item.code ?? ''),
+        displayName: String(item.displayName ?? item.name ?? item.methodCode ?? ''),
+        description: String(item.description ?? ''),
+        iconUrl: (item.iconUrl as string | null) ?? null,
+        logoUrl: (item.logoUrl as string | null) ?? null,
+        enabled: Boolean(item.enabled ?? true),
+        esimEnabled: item.esimEnabled === true,
+        percentageFee: Number(item.percentageFee ?? 0),
+        fixedFee: Number(item.fixedFee ?? 0),
+        gatewayCode: (item.gatewayCode ?? item.gateway ?? 'SEPAY') as PaymentGatewayCode,
+      }));
       setMethods(list.filter((m) => m.methodCode));
       const enabled = enabledMethods(list);
       setPaymentMethodCode((prev) => {
@@ -90,6 +106,7 @@ export function usePaymentMethods() {
   return {
     methods,
     activeMethods,
+    feeBearerMode,
     paymentMethodCode,
     setPaymentMethodCode,
     selectedMethod,

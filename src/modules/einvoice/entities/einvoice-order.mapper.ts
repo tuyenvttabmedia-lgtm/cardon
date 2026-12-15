@@ -77,6 +77,14 @@ export function mapOrderToInvoiceInput(
       `Đơn thanh toán bằng ${row.chargeCurrency} — cần xuất hóa đơn ngoại tệ thủ công`,
     );
   }
+  // HĐ GTGT khớp số khách thực trả (customerPaid). Phân bổ theo tỉ lệ tiền hàng.
+  const orderSell = Number(row.sellAmount) || 0;
+  const orderPaid = Number(row.customerPaid) || 0;
+  const scale =
+    orderSell > 0 && orderPaid > 0 && Math.abs(orderPaid - orderSell) >= 1
+      ? orderPaid / orderSell
+      : 1;
+
   const items = row.orderItems.map((item) => {
     const line = resolveEInvoiceLine(item.variant.type, item.variant.product.homeService);
     if (!line) {
@@ -88,6 +96,8 @@ export function mapOrderToInvoiceInput(
     if (line === 'ESIM' && item.esimQuote?.providerMode === 'MOCK') {
       throw new EInvoiceSkipError('SANDBOX_ORDER', 'Đơn eSIM sandbox (MOCK) — không xuất hóa đơn');
     }
+    const unitSell = Number(item.unitPrice);
+    const unitPriceInclVat = Math.round(unitSell * scale);
     return {
       line,
       sku: item.variant.sku,
@@ -95,10 +105,21 @@ export function mapOrderToInvoiceInput(
       productName: item.variant.product.name,
       variantName: item.variant.name,
       faceValue: Number(item.variant.faceValue),
-      unitPriceInclVat: Number(item.unitPrice),
+      unitPriceInclVat,
       quantity: item.quantity,
     };
   });
+
+  // Fix VND rounding drift so Σ line totals === customerPaid when scaled.
+  if (scale !== 1 && items.length > 0 && orderPaid > 0) {
+    const sum = items.reduce((acc, item) => acc + item.unitPriceInclVat * item.quantity, 0);
+    const drift = orderPaid - sum;
+    if (drift !== 0) {
+      const last = items[items.length - 1];
+      const qty = Math.max(1, last.quantity);
+      last.unitPriceInclVat = Math.max(0, last.unitPriceInclVat + Math.round(drift / qty));
+    }
+  }
 
   const buyer: EInvoiceBuyerInput = row.invoiceRequired
     ? readCompanyBuyer(row)

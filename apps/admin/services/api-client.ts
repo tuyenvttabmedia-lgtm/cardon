@@ -1503,6 +1503,17 @@ export const settingsAdminApi = {
       body,
     });
   },
+  getPaymentFeeBearer() {
+    return apiRequest<{ mode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP'; source: string }>(
+      '/admin/settings/payment/fee-bearer',
+    );
+  },
+  updatePaymentFeeBearer(body: { mode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP' }) {
+    return apiRequest<{ mode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP'; source: string }>(
+      '/admin/settings/payment/fee-bearer',
+      { method: 'PUT', body },
+    );
+  },
   getEsimGo() {
     return apiRequest<ProviderEsimGoSettings>('/admin/settings/provider/esim-go');
   },

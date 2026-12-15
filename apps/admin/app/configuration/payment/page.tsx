@@ -674,6 +674,90 @@ function MegaPayGatewayCard({
   );
 }
 
+function RetailFeeBearerCard({ onSaved }: { onSaved: () => void }) {
+  const [mode, setMode] = useState<'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP'>(
+    'MERCHANT_ABSORBED',
+  );
+  const [source, setSource] = useState<string>('default');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    settingsAdminApi
+      .getPaymentFeeBearer()
+      .then((data) => {
+        setMode(data.mode);
+        setSource(data.source);
+      })
+      .catch((err) =>
+        setError(err instanceof ApiClientError ? err.message : vi.app.requestFailed),
+      )
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const next = await settingsAdminApi.updatePaymentFeeBearer({ mode });
+      setMode(next.mode);
+      setSource(next.source);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : vi.app.requestFailed);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold">Ai chịu phí cổng (bán lẻ)</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Mặc định CardOn chịu phí — khách trả đúng giá bán. Bật «Khách chịu» dùng gross-up
+          (kiểu HPCode). eSIM không dùng cờ này. HĐ GTGT / thống kê bán lẻ khớp{' '}
+          <code className="text-xs">customerPaid</code>.
+        </p>
+        <p className="mt-1 text-xs text-slate-500">Nguồn cấu hình: {source}</p>
+      </div>
+      {loading ? (
+        <p className="text-sm text-slate-500">{vi.app.loading}</p>
+      ) : (
+        <div className="space-y-2">
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="fee-bearer"
+              checked={mode === 'MERCHANT_ABSORBED'}
+              onChange={() => setMode('MERCHANT_ABSORBED')}
+            />
+            <span>
+              <strong>CardOn chịu phí</strong> — khách trả giá bán; phí chỉ ghi sổ nội bộ
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="fee-bearer"
+              checked={mode === 'CUSTOMER_GROSS_UP'}
+              onChange={() => setMode('CUSTOMER_GROSS_UP')}
+            />
+            <span>
+              <strong>Khách chịu phí</strong> — tổng charge gross-up theo % + cố định method
+            </span>
+          </label>
+        </div>
+      )}
+      {error && <ErrorMessage message={error} />}
+      <Button onClick={() => void save()} disabled={saving || loading}>
+        {saving ? vi.app.loading : 'Lưu chế độ chịu phí'}
+      </Button>
+    </Card>
+  );
+}
+
 type GatewayPriorityRow = {
   code: 'MEGAPAY' | 'SEPAY';
   label: string;
@@ -880,6 +964,12 @@ export default function SettingsPaymentPage() {
         <ConfigurationAuditBar module="payment" />
         {error && <ErrorMessage message={error} />}
         {saved && <p className="text-sm text-emerald-600">{vi.app.saved}</p>}
+        <RetailFeeBearerCard
+          onSaved={() => {
+            setSaved(true);
+            setTimeout(() => setSaved(false), 3000);
+          }}
+        />
         <GatewayPriorityCard
           strategy={strategy}
           onSave={async (gateways) => {

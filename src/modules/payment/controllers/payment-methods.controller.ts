@@ -7,6 +7,10 @@ export class PaymentMethodsController {
 
   @Get()
   listPaymentMethods() {
-    return this.settingsStore.getPublicPaymentMethods();
+    return {
+      methods: this.settingsStore.getPublicPaymentMethods(),
+      /** Retail only. eSIM clients must ignore this for charge amounts. */
+      feeBearerMode: this.settingsStore.resolvePaymentFeeBearerMode(),
+    };
   }
 }

@@ -30,11 +30,20 @@ export function methodIcon(methodCode: string): string {
 }
 
 /**
- * Retail checkout: CardOn absorbs gateway fees — always show free to customers.
- * Admin fee %/fixed still drive internal order snapshots; not shown here.
+ * Retail checkout fee hint. Absorbed mode → null (UI shows «Miễn phí»).
+ * Gross-up mode → short label; exact VND comes from CustomerPriceBreakdown.
  */
-export function formatPaymentFeeHint(_percentageFee: number, _fixedFee: number): string | null {
-  return null;
+export function formatPaymentFeeHint(
+  percentageFee: number,
+  fixedFee: number,
+  feeBearerMode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP' = 'MERCHANT_ABSORBED',
+): string | null {
+  if (feeBearerMode !== 'CUSTOMER_GROSS_UP') return null;
+  if (percentageFee <= 0 && fixedFee <= 0) return null;
+  const parts: string[] = [];
+  if (percentageFee > 0) parts.push(`${percentageFee}%`);
+  if (fixedFee > 0) parts.push(`${fixedFee.toLocaleString('vi-VN')}đ`);
+  return parts.length ? `Phí giao dịch ${parts.join(' + ')}` : null;
 }
 
 export function enabledMethods(methods: PublicPaymentMethod[]): PublicPaymentMethod[] {

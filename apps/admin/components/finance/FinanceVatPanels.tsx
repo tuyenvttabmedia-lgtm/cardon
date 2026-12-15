@@ -667,8 +667,8 @@ export function FinanceGatewayFeePanel() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-600">
-        Layout HĐ phí cổng (MegaPay / SePay): đơn giá = phí trước VAT. CardOn chịu phí — khách trả giá
-        bán; phí 0,77% snapshot trên giá bán (charged amount) khớp settlement thu hộ. PayPal fee CSV
+        Layout HĐ phí cổng (MegaPay / SePay): đơn giá = phí trước VAT. HĐ bán lẻ / MISA khớp
+        customerPaid trên đơn. Phí 0,77% snapshot trên charged amount khớp settlement thu hộ. PayPal fee CSV
         xem tab <strong>PayPal fee</strong>.
       </p>
       {error && <p className="text-sm text-red-600">{error}</p>}

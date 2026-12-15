@@ -226,11 +226,6 @@ export class VatDailyService {
     const details = filtered.map((item) => {
       const line = mapHomeServiceToVatLine(item.variant.product.homeService);
       const sellUnit = dec(item.unitPrice);
-      const calc = calcRetailOutputLine({
-        sellInclVatUnit: sellUnit,
-        quantity: item.quantity,
-        vatRate,
-      });
       const lineSell = sellUnit * item.quantity;
       const orderSell = dec(item.order.sellAmount) || 1;
       const ratio = lineSell / orderSell;
@@ -241,8 +236,16 @@ export class VatDailyService {
           : roundVnd(lineSell);
       const paymentFeeAmount = roundVnd(dec(item.order.paymentFeeAmount) * ratio);
       const netReceivedAmount = roundVnd(customerPaidAmount - paymentFeeAmount);
+      // HĐ bán lẻ / thống kê khớp số khách trả trên đơn (customerPaid).
+      const invoiceUnitIncl =
+        item.quantity > 0 ? roundVnd(customerPaidAmount / item.quantity) : sellUnit;
+      const calc = calcRetailOutputLine({
+        sellInclVatUnit: invoiceUnitIncl,
+        quantity: item.quantity,
+        vatRate,
+      });
 
-      const key = `${item.variant.sku}|${sellUnit}|${line}`;
+      const key = `${item.variant.sku}|${invoiceUnitIncl}|${line}`;
       const existing = groups.get(key);
       if (existing) {
         existing.quantity += item.quantity;
@@ -257,7 +260,7 @@ export class VatDailyService {
             fallbackName: item.variant.name,
           }),
           productLine: line,
-          sellInclVatUnit: sellUnit,
+          sellInclVatUnit: invoiceUnitIncl,
           quantity: item.quantity,
           customerPaidAmount,
           paymentFeeAmount,
@@ -273,7 +276,7 @@ export class VatDailyService {
         productLineLabel: VAT_PRODUCT_LINE_LABELS[line],
         unit: invoiceUnit(line),
         quantity: item.quantity,
-        sellInclVatUnit: sellUnit,
+        sellInclVatUnit: invoiceUnitIncl,
         unitPriceExclVat: calc.unitPriceExclVat,
         vatAmount: calc.vatAmount,
         amountInclVat: calc.amountInclVat,
@@ -284,13 +287,15 @@ export class VatDailyService {
     });
 
     const rows = Array.from(groups.values()).map((g, index) => {
+      const customerPaidAmount = roundVnd(g.customerPaidAmount);
+      const paymentFeeAmount = roundVnd(g.paymentFeeAmount);
+      const invoiceUnitIncl =
+        g.quantity > 0 ? roundVnd(customerPaidAmount / g.quantity) : g.sellInclVatUnit;
       const calc = calcRetailInvoiceLine({
-        sellInclVatUnit: g.sellInclVatUnit,
+        sellInclVatUnit: invoiceUnitIncl,
         quantity: g.quantity,
         vatRate,
       });
-      const customerPaidAmount = roundVnd(g.customerPaidAmount);
-      const paymentFeeAmount = roundVnd(g.paymentFeeAmount);
       return {
         stt: index + 1,
         sku: g.sku,
@@ -304,7 +309,7 @@ export class VatDailyService {
         vatRatePct: query.vatRatePct,
         vatAmount: calc.vatAmount,
         amountInclVat: calc.amountInclVat,
-        sellInclVatUnit: g.sellInclVatUnit,
+        sellInclVatUnit: invoiceUnitIncl,
         customerPaidAmount,
         paymentFeeAmount,
         netReceivedAmount: roundVnd(customerPaidAmount - paymentFeeAmount),
@@ -413,6 +418,9 @@ export class VatDailyService {
           ? dec(mappingCost)
           : this.allocateUnitProviderCost(item, face, item.quantity);
       const orderSell = dec(item.order.sellAmount) || 1;
+      const orderPaid = dec(item.order.customerPaid);
+      const paid =
+        orderPaid > 0 ? roundVnd(orderPaid * (sell / orderSell)) : roundVnd(sell);
       const fee = roundVnd(dec(item.order.paymentFeeAmount) * (sell / orderSell));
       const key = `${productLine}|${vatRatePct}`;
       const cur = byKey.get(key) ?? {
@@ -424,7 +432,7 @@ export class VatDailyService {
         paymentFee: 0,
       };
       cur.quantity += item.quantity;
-      cur.sellIncl += sell;
+      cur.sellIncl += paid;
       cur.providerCost += unitCost * item.quantity;
       cur.paymentFee += fee;
       byKey.set(key, cur);

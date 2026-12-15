@@ -1,16 +1,18 @@
 import { calculateCustomerPaid } from './payment-fee';
+import type { PaymentFeeBearerMode } from './payment-fee-mode';
 
 export type CustomerPriceView = {
   faceValue: number;
   sellPrice: number;
   discountAmount: number;
-  /** Always 0 for customer — gateway fee is absorbed by CardOn. */
+  /** Customer-facing fee line (0 when absorbed / waived). */
   paymentFee: number;
-  /** Estimated gateway settlement fee (admin/accounting; not charged). */
+  /** Estimated gateway settlement fee (always computed; may equal paymentFee when gross-up). */
   estimatedGatewayFee: number;
   totalPayment: number;
-  /** Customer-facing: transaction fee waived. */
-  paymentFeeWaived: true;
+  feeBearerMode: PaymentFeeBearerMode;
+  /** True when CardOn absorbs fee — UI shows «Miễn phí». */
+  paymentFeeWaived: boolean;
 };
 
 export function buildCustomerPriceView(params: {
@@ -18,22 +20,27 @@ export function buildCustomerPriceView(params: {
   sellPrice: number;
   percentageFee?: number;
   fixedFee?: number;
+  feeBearerMode?: PaymentFeeBearerMode;
 }): CustomerPriceView {
+  const mode = params.feeBearerMode ?? 'MERCHANT_ABSORBED';
   const discountAmount = Math.max(0, params.faceValue - params.sellPrice);
-  const { paymentFee: estimatedGatewayFee, totalPayment } = calculateCustomerPaid(
+  const { paymentFee, totalPayment } = calculateCustomerPaid(
     params.sellPrice,
     params.percentageFee ?? 0,
     params.fixedFee ?? 0,
+    mode,
   );
+  const waived = mode === 'MERCHANT_ABSORBED';
 
   return {
     faceValue: params.faceValue,
     sellPrice: params.sellPrice,
     discountAmount,
-    paymentFee: 0,
-    estimatedGatewayFee,
+    paymentFee: waived ? 0 : paymentFee,
+    estimatedGatewayFee: paymentFee,
     totalPayment,
-    paymentFeeWaived: true,
+    feeBearerMode: mode,
+    paymentFeeWaived: waived,
   };
 }
 
@@ -41,6 +48,7 @@ export function buildCustomerPriceViewFromVariant(
   variant: { faceValue: string; sellPrice: string },
   quantity: number,
   paymentMethod?: { percentageFee: number; fixedFee: number } | null,
+  feeBearerMode: PaymentFeeBearerMode = 'MERCHANT_ABSORBED',
 ): CustomerPriceView {
   const unitFace = parseFloat(variant.faceValue);
   const unitSell = parseFloat(variant.sellPrice);
@@ -49,5 +57,6 @@ export function buildCustomerPriceViewFromVariant(
     sellPrice: unitSell * quantity,
     percentageFee: paymentMethod?.percentageFee,
     fixedFee: paymentMethod?.fixedFee,
+    feeBearerMode,
   });
 }

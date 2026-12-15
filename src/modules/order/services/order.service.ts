@@ -163,10 +163,12 @@ export class OrderService {
 
     const paymentMethod = this.resolvePaymentMethod(dto.paymentMethodCode);
     const sellAmountNumber = Number(sellAmount.toFixed(0));
+    const feeBearerMode = this.settingsStore.resolvePaymentFeeBearerMode();
     const feeResult = calculateCustomerPaid(
       sellAmountNumber,
       paymentMethod.percentageFee,
       paymentMethod.fixedFee,
+      feeBearerMode,
     );
     const paymentFeeAmount = new Decimal(feeResult.paymentFee);
     const customerPaid = new Decimal(feeResult.totalPayment);

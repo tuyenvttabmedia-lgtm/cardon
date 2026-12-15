@@ -208,6 +208,7 @@ function CheckoutShellInner({
 
   const {
     methods: allPaymentMethods,
+    feeBearerMode,
     paymentMethodCode,
     setPaymentMethodCode,
     selectedMethod,
@@ -279,9 +280,14 @@ function CheckoutShellInner({
   const pricing = useMemo(
     () =>
       variant
-        ? buildCustomerPriceViewFromVariant(variant, orderQuantity, selectedMethod)
+        ? buildCustomerPriceViewFromVariant(
+            variant,
+            orderQuantity,
+            selectedMethod,
+            feeBearerMode,
+          )
         : null,
-    [variant, orderQuantity, selectedMethod],
+    [variant, orderQuantity, selectedMethod, feeBearerMode],
   );
 
   const orderLimitPreview = useMemo(() => {
@@ -954,6 +960,7 @@ function CheckoutShellInner({
                   paymentMethods={paymentMethods}
                   paymentMethodCode={paymentMethodCode}
                   onPaymentMethodChange={handlePaymentMethodChange}
+                  feeBearerMode={feeBearerMode}
                   hasPaymentMethods={hasPaymentMethods}
                   loading={checkoutLoading}
                   error={checkoutError}
@@ -972,6 +979,7 @@ function CheckoutShellInner({
                   paymentMethods={paymentMethods}
                   paymentMethodCode={paymentMethodCode}
                   onPaymentMethodChange={handlePaymentMethodChange}
+                  feeBearerMode={feeBearerMode}
                   hasPaymentMethods={hasPaymentMethods}
                   loading={checkoutLoading}
                   error={checkoutError}
