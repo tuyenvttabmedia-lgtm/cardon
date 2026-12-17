@@ -108,15 +108,15 @@ export function CatalogLogoCard({
 
 export function CatalogDenomCard({
   faceValueLabel,
-  sellPriceLabel = null,
+  sellPriceLabel,
   selected,
   disabled,
   onClick,
   className,
 }: CatalogSelectCardBase & {
   faceValueLabel: string;
-  /** Only when sell < face (discount). Markup stays off the card. */
-  sellPriceLabel?: string | null;
+  /** List price under «Giá bán» — use face when sell >= face (see denomSellPriceLabelForList). */
+  sellPriceLabel: string;
 }) {
   return (
     <CatalogSelectCard
@@ -132,16 +132,14 @@ export function CatalogDenomCard({
         </span>
       )}
       <p className="text-sm font-bold leading-tight sm:text-base">{faceValueLabel}</p>
-      {sellPriceLabel ? (
-        <p
-          className={cn(
-            'mt-0.5 text-[11px] leading-tight md:text-xs',
-            selected ? 'text-white/85' : 'text-cardon-gray',
-          )}
-        >
-          Giá bán: {sellPriceLabel}
-        </p>
-      ) : null}
+      <p
+        className={cn(
+          'mt-0.5 text-[11px] leading-tight md:text-xs',
+          selected ? 'text-white/85' : 'text-cardon-gray',
+        )}
+      >
+        Giá bán: {sellPriceLabel}
+      </p>
     </CatalogSelectCard>
   );
 }
