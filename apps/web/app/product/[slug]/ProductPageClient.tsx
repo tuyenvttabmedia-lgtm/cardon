@@ -11,6 +11,7 @@ import { useRetailMarket } from '@/hooks/useRetailMarket';
 import { VnOnlyMarketNotice } from '@/components/market/VnOnlyMarketNotice';
 import { useLocale, useMoney, useT } from '@/components/i18n/LocaleProvider';
 import { customerFacingError } from '@/lib/i18n/customer-error';
+import { denomSellPriceLabelForList } from '@/lib/denom-list-price';
 import type { Product } from '@/types/api';
 
 export default function ProductPageClient({
@@ -72,7 +73,11 @@ export default function ProductPageClient({
             <CatalogDenomCard
               key={variant.id}
               faceValueLabel={variant.name}
-              sellPriceLabel={money(variant.sellPrice)}
+              sellPriceLabel={denomSellPriceLabelForList(
+                parseFloat(variant.faceValue),
+                parseFloat(variant.sellPrice),
+                money,
+              )}
               selected={selectedVariant?.id === variant.id}
               onClick={() => setVariantId(variant.id)}
             />

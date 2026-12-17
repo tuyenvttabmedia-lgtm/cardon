@@ -40,6 +40,7 @@ import { customerFacingError } from '@/lib/i18n/customer-error';
 import { storefrontType } from '@/lib/storefront-type';
 import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { buildCustomerPriceViewFromVariant } from '@/lib/customer-price';
+import { denomSellPriceLabelForList } from '@/lib/denom-list-price';
 import {
   clearPendingCheckout,
   loadPendingCheckout,
@@ -873,7 +874,11 @@ function CheckoutShellInner({
                       <CatalogDenomCard
                         key={v.id}
                         faceValueLabel={money(v.faceValue)}
-                        sellPriceLabel={money(v.sellPrice)}
+                        sellPriceLabel={denomSellPriceLabelForList(
+                          parseFloat(v.faceValue),
+                          parseFloat(v.sellPrice),
+                          money,
+                        )}
                         selected={variant?.id === v.id}
                         onClick={() => handleVariantChange(v)}
                       />
