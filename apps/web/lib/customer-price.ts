@@ -5,7 +5,12 @@ export type CustomerPriceView = {
   faceValue: number;
   sellPrice: number;
   discountAmount: number;
-  /** Customer-facing fee line (0 when absorbed / waived). */
+  /**
+   * Soft «Phí dịch vụ / xử lý» when catalog sell > face (margin padding).
+   * Not gateway MDR — never written to order paymentFee.
+   */
+  serviceFeeAmount: number;
+  /** Customer-facing gateway fee line (0 when absorbed / waived). */
   paymentFee: number;
   /** Estimated gateway settlement fee (always computed; may equal paymentFee when gross-up). */
   estimatedGatewayFee: number;
@@ -23,9 +28,12 @@ export function buildCustomerPriceView(params: {
   feeBearerMode?: PaymentFeeBearerMode;
 }): CustomerPriceView {
   const mode = params.feeBearerMode ?? 'MERCHANT_ABSORBED';
-  const discountAmount = Math.max(0, params.faceValue - params.sellPrice);
+  const face = Math.round(Math.max(0, params.faceValue));
+  const sell = Math.round(Math.max(0, params.sellPrice));
+  const discountAmount = Math.max(0, face - sell);
+  const serviceFeeAmount = Math.max(0, sell - face);
   const { paymentFee, totalPayment } = calculateCustomerPaid(
-    params.sellPrice,
+    sell,
     params.percentageFee ?? 0,
     params.fixedFee ?? 0,
     mode,
@@ -33,9 +41,10 @@ export function buildCustomerPriceView(params: {
   const waived = mode === 'MERCHANT_ABSORBED';
 
   return {
-    faceValue: params.faceValue,
-    sellPrice: params.sellPrice,
+    faceValue: face,
+    sellPrice: sell,
     discountAmount,
+    serviceFeeAmount,
     paymentFee: waived ? 0 : paymentFee,
     estimatedGatewayFee: paymentFee,
     totalPayment,
