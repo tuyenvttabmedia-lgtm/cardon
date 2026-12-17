@@ -34,12 +34,12 @@ describe('buildCustomerPriceView service fee (sell > face)', () => {
 describe('denomSellPriceLabelForList', () => {
   const fmt = (n: number) => `${n}`;
 
-  it('hides sell when sell >= face (markup or par)', () => {
-    expect(denomSellPriceLabelForList(100_000, 100_500, fmt)).toBeNull();
-    expect(denomSellPriceLabelForList(100_000, 100_000, fmt)).toBeNull();
+  it('lists face as Giá bán when sell >= face (markup or par)', () => {
+    expect(denomSellPriceLabelForList(100_000, 100_500, fmt)).toBe('100000');
+    expect(denomSellPriceLabelForList(100_000, 100_000, fmt)).toBe('100000');
   });
 
-  it('shows sell only when discounted', () => {
+  it('lists real sell when discounted', () => {
     expect(denomSellPriceLabelForList(100_000, 99_500, fmt)).toBe('99500');
   });
 });
