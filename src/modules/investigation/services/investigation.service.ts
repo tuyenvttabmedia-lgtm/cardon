@@ -29,6 +29,8 @@ import {
   buildMegapayEpayRequestBody,
   MEGAPAY_EPAY_DEFAULT_REASON,
 } from '../entities/investigation-templates';
+import { buildCardDeliveryRows } from '../entities/investigation-card-delivery';
+import { CardEncryptionService } from '../../provider/services/card-encryption.service';
 import { InvestigationRepository } from '../repositories/investigation.repository';
 import { InvestigationPdfService } from './investigation-pdf.service';
 import type {
@@ -49,6 +51,7 @@ export class InvestigationService {
   constructor(
     private readonly repo: InvestigationRepository,
     private readonly pdf: InvestigationPdfService,
+    private readonly cardEncryption: CardEncryptionService,
   ) {}
 
   async lookup(q: string) {
@@ -420,12 +423,24 @@ export class InvestigationService {
         .join(' · '),
     }));
 
+    // Serial / face / type for MegaPay desk. Decrypt serial only (never PIN). Not persisted in
+    // report_snapshot JSON — only rendered into the PDF file.
+    let cardDelivery: ReturnType<typeof buildCardDeliveryRows> | undefined;
+    if (primary?.order?.id) {
+      const cardItems = await this.repo.findCardDeliveryItems(primary.order.id);
+      const built = buildCardDeliveryRows(cardItems, (payload) =>
+        this.cardEncryption.decrypt(payload),
+      );
+      if (built.rows.length > 0) cardDelivery = built;
+    }
+
     const stored = await this.pdf.renderAndStore({
       caseCode: row.code,
       versionNo,
       kind,
       channel: row.channel,
       snapshot,
+      cardDelivery,
       reconcileFields,
       meta: {
         counterpartyName: row.counterpartyName,

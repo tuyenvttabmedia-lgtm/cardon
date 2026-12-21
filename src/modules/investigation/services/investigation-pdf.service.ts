@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InvestigationChannel, InvestigationReportKind } from '@prisma/client';
+import type { CardDeliveryRow } from '../entities/investigation-card-delivery';
+
+export type CardDeliveryPdfInput = { rows: CardDeliveryRow[]; omitted: number };
 
 /** Lazy require — top-level `import 'pdfkit'` pulls ESM fontkit and breaks Jest AppModule graph scans. */
 function createPdfDocument(options?: PDFKit.PDFDocumentOptions): PDFKit.PDFDocument {
@@ -164,6 +167,8 @@ export class InvestigationPdfService {
     kind: InvestigationReportKind;
     channel: InvestigationChannel;
     snapshot: Record<string, unknown>;
+    /** Serial / face / type only — never PIN. Rendered into PDF, not stored in DB snapshot. */
+    cardDelivery?: CardDeliveryPdfInput;
     reconcileFields: Array<{
       fieldKey: string;
       cardonValue: string | null;
@@ -232,6 +237,7 @@ export class InvestigationPdfService {
       kind: InvestigationReportKind;
       channel: InvestigationChannel;
       snapshot: Record<string, unknown>;
+      cardDelivery?: CardDeliveryPdfInput;
       reconcileFields: Array<{
         fieldKey: string;
         cardonValue: string | null;
@@ -367,6 +373,10 @@ export class InvestigationPdfService {
       doc.moveDown(0.4);
     }
 
+    if (input.cardDelivery?.rows.length) {
+      this.drawCardDelivery(doc, input.cardDelivery);
+    }
+
     this.section(doc, '04', 'Thông tin thanh toán');
     this.kv(doc, [
       ['Cổng thanh toán', String(payment.gateway ?? order.paymentGateway ?? '—')],
@@ -409,6 +419,73 @@ export class InvestigationPdfService {
       );
       this.drawReconcile(doc, input);
     }
+  }
+
+  /** Per-card table: loại thẻ, mệnh giá, seri, hạn dùng, thời điểm cấp. Never prints PIN / mã thẻ. */
+  private drawCardDelivery(doc: PDFKit.PDFDocument, delivery: CardDeliveryPdfInput) {
+    const width = contentWidth(doc);
+    const colW = [
+      width * 0.06,
+      width * 0.22,
+      width * 0.12,
+      width * 0.24,
+      width * 0.16,
+      width * 0.2,
+    ];
+    const headers = ['STT', 'Loại thẻ', 'Mệnh giá', 'Số seri', 'Hạn dùng', 'Thời điểm cấp'];
+
+    ensurePageSpace(doc, 70);
+    font(doc, 'bold');
+    doc
+      .fillColor(THEME.ink)
+      .fontSize(9)
+      .text('Chi tiết thẻ đã giao (seri · mệnh giá · loại thẻ)', { continued: false });
+    font(doc, 'regular');
+    doc.moveDown(0.25);
+    this.drawCallout(
+      doc,
+      'Báo cáo chỉ cung cấp số seri, mệnh giá và loại thẻ. Mã thẻ (PIN) không được đưa vào báo cáo vì lý do bảo mật.',
+      'warn',
+    );
+
+    this.tableHeader(doc, headers, colW);
+    for (const row of delivery.rows) {
+      if (doc.y + 34 > pageBottom(doc)) {
+        doc.addPage();
+        doc.x = doc.page.margins.left;
+        doc.y = CONTENT_TOP;
+        this.tableHeader(doc, headers, colW);
+      }
+      const variantHasBrand =
+        !!row.variantName && row.variantName.toLowerCase().includes(row.brandName.toLowerCase());
+      const typeLabel = variantHasBrand
+        ? `${row.category} · ${row.variantName}`
+        : row.variantName && row.variantName !== row.brandName
+          ? `${row.category} · ${row.brandName} ${row.variantName}`
+          : `${row.category} · ${row.brandName}`;
+      this.tableRow(
+        doc,
+        [
+          String(row.index),
+          typeLabel,
+          moneyVn(row.faceValue),
+          row.serial,
+          row.expiredAt ? formatReportInstant(row.expiredAt) : '—',
+          formatReportInstant(row.issuedAt),
+        ],
+        colW,
+      );
+    }
+    if (delivery.omitted > 0) {
+      ensurePageSpace(doc, 20);
+      font(doc, 'regular');
+      doc
+        .fillColor(THEME.muted)
+        .fontSize(8.5)
+        .text(`… và ${delivery.omitted} thẻ khác (đã rút gọn trong báo cáo này).`, doc.page.margins.left);
+      doc.moveDown(0.3);
+    }
+    doc.y += 6;
   }
 
   private drawHeader(

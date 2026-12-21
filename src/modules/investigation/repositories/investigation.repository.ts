@@ -235,6 +235,41 @@ export class InvestigationRepository {
     });
   }
 
+  /**
+   * Partner PDF only: encrypted serial + expiry meta. Never selects encryptedPin.
+   * Kept separate from CASE_DETAIL_INCLUDE so admin case JSON does not carry serial ciphertext.
+   */
+  findCardDeliveryItems(orderId: string) {
+    return this.prisma.orderItem.findMany({
+      where: { orderId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        quantity: true,
+        unitPrice: true,
+        variant: {
+          select: {
+            sku: true,
+            name: true,
+            type: true,
+            faceValue: true,
+            product: { select: { name: true, homeService: true } },
+          },
+        },
+        cardRecords: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            encryptedSerial: true,
+            providerResponse: true,
+            status: true,
+            createdAt: true,
+            firstViewedAt: true,
+          },
+        },
+      },
+    });
+  }
+
   findPayment(paymentId: string) {
     return this.prisma.payment.findFirst({
       where: { id: paymentId, deletedAt: null },
