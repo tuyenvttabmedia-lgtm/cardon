@@ -220,8 +220,13 @@ export default function EInvoiceSettingsPage() {
                 onChange={(e) => patch('signType', Number(e.target.value) === 5 ? 5 : 2)}
               >
                 <option value={2}>2 — HSM / eSign (hóa đơn thường)</option>
-                <option value={5}>5 — Hóa đơn máy tính tiền</option>
+                <option value={5}>5 — Hóa đơn máy tính tiền (ký hiệu có chữ M ở vị trí 5, vd 1C26MKY)</option>
               </Select>
+              {form.invSeries.trim().toUpperCase().charAt(4) === 'M' && form.signType !== 5 && (
+                <p className="mt-1 text-xs text-amber-700">
+                  Ký hiệu {form.invSeries} là hóa đơn máy tính tiền → nên chọn kiểu ký 5.
+                </p>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">

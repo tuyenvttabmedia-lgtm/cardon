@@ -128,8 +128,21 @@ export class MisaMeinvoiceClient {
     this.token = null;
   }
 
+  /** Manual «Kiểm tra kết nối» is a single call — don't let a stale cooldown hide the real result. */
+  resetLoginCooldown(): void {
+    this.lastLoginFailure = null;
+  }
+
+  /** Includes secrets so editing ClientSecret/password never reuses a stale token or cooldown. */
   private cacheKey(settings: ResolvedEInvoiceSettings): string {
-    return [settings.baseUrl, settings.clientId, settings.taxCode, settings.username].join('|');
+    return [
+      settings.baseUrl,
+      settings.clientId,
+      settings.clientSecret,
+      settings.taxCode,
+      settings.username,
+      settings.password,
+    ].join('|');
   }
 
   async getToken(settings: ResolvedEInvoiceSettings, force = false): Promise<string> {
@@ -162,8 +175,15 @@ export class MisaMeinvoiceClient {
     const token = typeof data === 'string' ? data.trim() : str(pickField(data, 'Token') ?? pickField(data, 'AccessToken'));
     if (pickField(body, 'Success') !== true || !token) {
       const code = str(pickField(body, 'ErrorCode')) ?? 'LOGIN_FAILED';
+      const detail =
+        str(pickField(body, 'DescriptionErrorCode')) ?? str(pickField(body, 'Errors')) ?? null;
       this.lastLoginFailure = { key, at: Date.now(), code };
-      throw new MisaApiError('LOGIN_FAILED', `Đăng nhập MISA thất bại: ${code}`);
+      throw new MisaApiError(
+        'LOGIN_FAILED',
+        `Đăng nhập MISA thất bại: ${code}${detail && detail !== code ? ` — ${detail}` : ''}. ` +
+          'Kiểm tra ClientID/ClientSecret, mã số thuế, tài khoản + mật khẩu meInvoice (không bật 2FA) ' +
+          'và ứng dụng đã được MISA duyệt sản phẩm meInvoice.',
+      );
     }
     this.lastLoginFailure = null;
     this.token = { value: token, key, obtainedAt: Date.now() };

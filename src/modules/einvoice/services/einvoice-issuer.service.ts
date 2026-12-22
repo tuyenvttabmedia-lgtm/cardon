@@ -480,6 +480,7 @@ export class EInvoiceIssuerService {
     }
     try {
       this.client.clearToken();
+      this.client.resetLoginCooldown();
       await this.client.getToken(settings, true);
     } catch (error) {
       return { ok: false, step: 'token', message: errorMessage(error) };
