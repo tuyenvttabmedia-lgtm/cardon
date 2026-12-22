@@ -30,6 +30,7 @@ import {
   MEGAPAY_EPAY_DEFAULT_REASON,
 } from '../entities/investigation-templates';
 import { buildCardDeliveryRows } from '../entities/investigation-card-delivery';
+import { computeInvestigationStats } from '../entities/investigation-stats';
 import { CardEncryptionService } from '../../provider/services/card-encryption.service';
 import { InvestigationRepository } from '../repositories/investigation.repository';
 import { InvestigationPdfService } from './investigation-pdf.service';
@@ -87,6 +88,38 @@ export class InvestigationService {
       orderId: query.orderId,
       skip: query.skip ?? 0,
       take: query.take ?? 20,
+    });
+  }
+
+  /** Overview cards on the tra soát page. days=0 → all time. */
+  async stats(days = 30) {
+    const now = new Date();
+    const from = days > 0 ? new Date(now.getTime() - days * 86_400_000) : null;
+    const src = await this.repo.statsSource(from);
+    return computeInvestigationStats({
+      now,
+      days,
+      from,
+      paidByGateway: src.paid.map((g) => ({
+        gateway: g.gateway,
+        count: g._count._all,
+        amount: Number(g._sum.amount ?? 0),
+      })),
+      cases: src.cases.map((c) => ({
+        status: c.status,
+        outcome: c.outcome,
+        channel: c.channel,
+        requestType: c.requestType,
+        dueAt: c.dueAt,
+        openedAt: c.openedAt,
+        completedAt: c.completedAt,
+        caseOrders: c.caseOrders.map((co) => ({
+          orderId: co.orderId,
+          gateway: co.payment.gateway,
+          amount: Number(co.payment.amount),
+        })),
+      })),
+      activeCases: src.active,
     });
   }
 

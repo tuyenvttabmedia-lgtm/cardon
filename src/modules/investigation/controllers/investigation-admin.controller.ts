@@ -23,6 +23,7 @@ import {
   CreateInvestigationDto,
   CreateInvestigationFromOrderDto,
   CreateReportVersionDto,
+  InvestigationStatsQueryDto,
   ListInvestigationsQueryDto,
   LookupInvestigationQueryDto,
   PatchInvestigationDraftDto,
@@ -43,6 +44,14 @@ export class InvestigationAdminController {
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: ListInvestigationsQueryDto) {
     this.service.assertNotSupportForbidden(user.role);
     return this.service.list(query);
+  }
+
+  /** Must stay above `:idOrCode`. */
+  @Get('stats')
+  @Permissions(INVESTIGATION_PERMISSIONS.READ)
+  stats(@CurrentUser() user: AuthenticatedUser, @Query() query: InvestigationStatsQueryDto) {
+    this.service.assertNotSupportForbidden(user.role);
+    return this.service.stats(query.days ?? 30);
   }
 
   @Get('lookup')

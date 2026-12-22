@@ -179,6 +179,15 @@ export class ListInvestigationsQueryDto {
   take?: number;
 }
 
+export class InvestigationStatsQueryDto {
+  /** 0 = all time. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @IsIn([0, 7, 30, 90, 365])
+  days?: number;
+}
+
 export class LookupInvestigationQueryDto {
   @IsString()
   @MaxLength(128)

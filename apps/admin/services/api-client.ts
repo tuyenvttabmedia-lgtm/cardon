@@ -808,6 +808,11 @@ export const adminApi = {
       `/admin/investigations?${q}`,
     );
   },
+  getInvestigationStats(days: number) {
+    return apiRequest<import('@/types/investigation').InvestigationStats>(
+      `/admin/investigations/stats?days=${days}`,
+    );
+  },
   lookupInvestigationPayments(q: string) {
     return apiRequest<import('@/types/investigation').InvestigationLookupPayment[]>(
       `/admin/investigations/lookup?q=${encodeURIComponent(q)}`,
