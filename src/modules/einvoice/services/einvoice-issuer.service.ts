@@ -588,8 +588,11 @@ export class EInvoiceIssuerService {
         steps.push({ step: 'token', ok: true, detail: 'Đăng nhập MISA thành công' });
         templateId = await this.client.resolveDraftTemplateId(settings);
         steps.push({ step: 'template', ok: true, detail: `Mẫu ${settings.invSeries} → ${templateId}` });
+        await this.client.getWebToken(settings);
+        steps.push({ step: 'draft_token', ok: true, detail: 'Đăng nhập API hóa đơn nháp (invoiceweb) thành công' });
       } catch (error) {
-        return fail(steps.some((s) => s.step === 'token') ? 'template' : 'token', errorMessage(error));
+        const last = steps[steps.length - 1]?.step;
+        return fail(last === 'template' ? 'draft_token' : last === 'token' ? 'template' : 'token', errorMessage(error));
       }
 
       // 4. Draft only.
@@ -692,6 +695,7 @@ export class EInvoiceIssuerService {
       this.client.clearToken();
       this.client.resetLoginCooldown();
       await this.client.getToken(settings, true);
+      await this.client.getWebToken(settings, true);
     } catch (error) {
       return { ok: false, step: 'token', message: errorMessage(error) };
     }
