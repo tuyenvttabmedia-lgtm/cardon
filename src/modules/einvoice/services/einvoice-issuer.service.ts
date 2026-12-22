@@ -588,8 +588,12 @@ export class EInvoiceIssuerService {
         steps.push({ step: 'token', ok: true, detail: 'Đăng nhập MISA thành công' });
         templateId = await this.client.resolveDraftTemplateId(settings);
         steps.push({ step: 'template', ok: true, detail: `Mẫu ${settings.invSeries} → ${templateId}` });
-        await this.client.getWebToken(settings);
-        steps.push({ step: 'draft_token', ok: true, detail: 'Đăng nhập API hóa đơn nháp (invoiceweb) thành công' });
+        await this.client.getWebToken(settings, true);
+        steps.push({
+          step: 'draft_token',
+          ok: true,
+          detail: `Đăng nhập API hóa đơn nháp (invoiceweb) thành công — Data: ${this.client.webTokenShape ?? '?'}`,
+        });
       } catch (error) {
         const last = steps[steps.length - 1]?.step;
         return fail(last === 'template' ? 'draft_token' : last === 'token' ? 'template' : 'token', errorMessage(error));
