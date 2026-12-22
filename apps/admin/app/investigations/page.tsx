@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { InvestigationOverview } from '@/components/investigations/InvestigationOverview';
 import { RequireAnyPermission } from '@/components/layout/AdminShell';
 import { Badge, Card, ErrorMessage, statusTone } from '@/components/ui/Display';
 import { Button, Input, Select } from '@/components/ui/Form';
@@ -137,6 +138,8 @@ function InvestigationsClient() {
       />
 
       {error ? <ErrorMessage message={error} /> : null}
+
+      <InvestigationOverview refreshKey={total} />
 
       <Card className="space-y-3 p-4">
         <p className="text-sm font-medium text-slate-800">Tìm giao dịch để tạo hồ sơ</p>

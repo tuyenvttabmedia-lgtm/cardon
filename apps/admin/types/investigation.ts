@@ -184,3 +184,37 @@ export type PatchInvestigationDraftBody = {
   bankName?: string;
   bankFtRef?: string | null;
 };
+
+export type InvestigationRatioRow = {
+  key: string;
+  paidOrders: number;
+  complaintOrders: number;
+  ratePercent: number | null;
+};
+
+export type InvestigationCount = { key: string; count: number };
+
+export type InvestigationStats = {
+  range: { days: number; from: string | null; to: string };
+  paid: { orders: number; amount: number };
+  complaints: {
+    cases: number;
+    orders: number;
+    amount: number;
+    draftCases: number;
+    cancelledCases: number;
+    orderRatePercent: number | null;
+    amountRatePercent: number | null;
+    byGateway: InvestigationRatioRow[];
+    byChannel: InvestigationCount[];
+    byRequestType: InvestigationCount[];
+    byOutcome: InvestigationCount[];
+  };
+  workload: {
+    active: number;
+    overdue: number;
+    dueWithin3Days: number;
+    byStatus: InvestigationCount[];
+  };
+  resolution: { completedCases: number; avgResolutionDays: number | null };
+};

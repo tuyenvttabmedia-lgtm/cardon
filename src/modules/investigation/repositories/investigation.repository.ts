@@ -383,6 +383,47 @@ export class InvestigationRepository {
     });
   }
 
+  /** Read-only aggregates for the admin overview (no secrets, no writes). */
+  async statsSource(from: Date | null) {
+    const [paid, cases, active] = await Promise.all([
+      this.prisma.payment.groupBy({
+        by: ['gateway'],
+        where: {
+          status: 'SUCCESS',
+          deletedAt: null,
+          ...(from ? { paidAt: { gte: from } } : { paidAt: { not: null } }),
+        },
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      this.prisma.investigationCase.findMany({
+        where: from ? { createdAt: { gte: from } } : {},
+        select: {
+          status: true,
+          outcome: true,
+          channel: true,
+          requestType: true,
+          dueAt: true,
+          openedAt: true,
+          completedAt: true,
+          caseOrders: {
+            select: {
+              orderId: true,
+              payment: { select: { gateway: true, amount: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.investigationCase.findMany({
+        where: {
+          status: { in: ['OPEN', 'WAITING_DOCUMENTS', 'READY_FOR_SEND', 'SENT', 'WAITING_RESPONSE'] },
+        },
+        select: { status: true, dueAt: true },
+      }),
+    ]);
+    return { paid, cases, active };
+  }
+
   async list(params: {
     q?: string;
     status?: InvestigationStatus;
