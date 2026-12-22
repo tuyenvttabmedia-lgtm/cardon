@@ -300,7 +300,7 @@ describe('EInvoiceIssuerService', () => {
       const { issuer, client } = setup({ issueMode: 'DRAFT' });
       client.insertDrafts.mockRejectedValue(new MisaApiError('HTTP_401', 'UnAuthorize'));
       client.probeDraftInsert.mockResolvedValue({ results: [{ variant: 'x', status: 401, body: '' }], workingVariant: null });
-      const result = (await issuer.runDraftTestFlow()) as { ok: boolean; probe: { results: unknown[] } };
+      const result = (await issuer.runDraftTestFlow()) as unknown as { ok: boolean; probe: { results: unknown[] } };
       expect(result.ok).toBe(false);
       expect(client.probeDraftInsert).toHaveBeenCalledTimes(1);
       expect(result.probe.results).toHaveLength(1);
