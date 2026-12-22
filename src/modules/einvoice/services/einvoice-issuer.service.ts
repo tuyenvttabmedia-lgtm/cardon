@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   EInvoiceDocument,
@@ -17,9 +18,11 @@ import {
 } from '../entities/misa-error.classifier';
 import {
   BuiltMisaInvoice,
+  EInvoiceOrderInput,
   EInvoiceSkipError,
   MisaInvoiceData,
   buildMisaInvoice,
+  vietnamInvoiceDate,
 } from '../entities/misa-invoice.builder';
 import { toMisaDraftInvoice } from '../entities/misa-draft.builder';
 import { MisaApiError, MisaMeinvoiceClient, MisaPublishItemResult } from '../providers/misa-meinvoice.client';
@@ -522,6 +525,91 @@ export class EInvoiceIssuerService {
     return this.repository.findById(id);
   }
 
+  /**
+   * One-click rehearsal of the whole chain: «customer paid» → build invoice → MISA login → template → DRAFT.
+   * Nothing is stored (no order, no einvoice_documents row) and nothing is published. The draft carries a
+   * random RefID and BuyerOrderCode `TEST-…`, so the accountant can delete it in MISA.
+   * With `orderCode` the invoice lines come from that real order; otherwise a sample paid order is used.
+   */
+  runDraftTestFlow(orderCode?: string) {
+    return this.exclusive(async () => {
+      const steps: Array<{ step: string; ok: boolean; detail: string }> = [];
+      const fail = (step: string, detail: string, extra: Record<string, unknown> = {}) => {
+        steps.push({ step, ok: false, detail });
+        return { ok: false, steps, ...extra };
+      };
+      const settings = await this.settingsService.resolve();
+      const missing = missingCredentialFields(settings);
+      if (missing.length > 0) return fail('config', `Thiếu cấu hình MISA: ${missing.join(', ')}`);
+
+      // 1. A paid + delivered order (sample or a real one).
+      const refId = randomUUID();
+      const testCode = `TEST-${(orderCode?.trim() || 'MAU').toUpperCase()}-${refId.slice(0, 4).toUpperCase()}`;
+      let input: EInvoiceOrderInput;
+      let invDate: string;
+      if (orderCode?.trim()) {
+        const found = await this.repository.findOrderIdByCode(orderCode.trim());
+        const order = found ? await this.repository.findOrderForInvoice(found.id) : null;
+        if (!order) return fail('order', 'Không tìm thấy đơn hàng');
+        try {
+          input = mapOrderToInvoiceInput(order, settings);
+          invDate = resolveInvoiceDate(order);
+        } catch (error) {
+          return fail('order', errorMessage(error));
+        }
+        steps.push({ step: 'order', ok: true, detail: `Dùng dữ liệu đơn thật ${order.orderCode} (chỉ đọc, không sửa đơn)` });
+      } else {
+        input = {
+          orderId: refId,
+          orderCode: testCode,
+          receiverEmail: null,
+          items: [
+            { line: 'PHONE_CARD', sku: 'TEST-VT100', productSlug: 'viettel-card', productName: 'Thẻ Viettel', variantName: 'Viettel 100.000đ', faceValue: 100_000, unitPriceInclVat: 100_000, quantity: 1 },
+            { line: 'GAME_CARD', sku: 'TEST-GAR50', productSlug: 'garena-card', productName: 'Thẻ Garena', variantName: 'Garena 50.000đ', faceValue: 50_000, unitPriceInclVat: 50_000, quantity: 2 },
+          ],
+        };
+        invDate = vietnamInvoiceDate();
+        steps.push({ step: 'order', ok: true, detail: 'Giả lập khách thanh toán thành công: 1 thẻ Viettel 100K + 2 thẻ Garena 50K (không tạo đơn thật)' });
+      }
+
+      // 2. Build the invoice exactly like production would.
+      let built: BuiltMisaInvoice;
+      try {
+        built = buildMisaInvoice({ ...input, orderId: refId, orderCode: testCode }, settings, invDate);
+      } catch (error) {
+        return fail('build', errorMessage(error));
+      }
+      steps.push({ step: 'build', ok: true, detail: `Dựng hóa đơn: ${built.invoice.OriginalInvoiceDetail.length} dòng, tổng ${built.totals.amount.toLocaleString('vi-VN')}đ (VAT ${built.totals.vatAmount.toLocaleString('vi-VN')}đ), ký hiệu ${settings.invSeries}, ngày ${invDate}` });
+
+      // 3. MISA login + template.
+      let templateId: string;
+      try {
+        await this.client.getToken(settings);
+        steps.push({ step: 'token', ok: true, detail: 'Đăng nhập MISA thành công' });
+        templateId = await this.client.resolveDraftTemplateId(settings);
+        steps.push({ step: 'template', ok: true, detail: `Mẫu ${settings.invSeries} → ${templateId}` });
+      } catch (error) {
+        return fail(steps.some((s) => s.step === 'token') ? 'template' : 'token', errorMessage(error));
+      }
+
+      // 4. Draft only.
+      const payload = toMisaDraftInvoice(built.invoice, templateId);
+      try {
+        const response = await this.client.insertDrafts(settings, [payload]);
+        if (!response.success || response.errors.length > 0) {
+          return fail(
+            'draft',
+            `MISA từ chối: ${response.errorCode ?? 'không rõ mã'} — ${response.description ?? (response.errors.join('; ') || 'không có mô tả')}`,
+            { payload, misaResponse: response.raw },
+          );
+        }
+        steps.push({ step: 'draft', ok: true, detail: `Đã tạo HÓA ĐƠN NHÁP trên MISA (RefID ${refId}, mã ${testCode}). Chưa ký, chưa phát hành.` });
+        return { ok: true, steps, refId, buyerOrderCode: testCode, payload, misaResponse: response.raw };
+      } catch (error) {
+        return fail('draft', errorMessage(error), { payload });
+      }
+    });
+  }
   /** Creates one PENDING document as a DRAFT on MISA now, regardless of the auto-issue switch. Never publishes. */
   draftNow(id: string) {
     return this.exclusive(async () => {

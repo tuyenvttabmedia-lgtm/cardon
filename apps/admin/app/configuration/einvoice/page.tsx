@@ -10,6 +10,7 @@ import { ApiClientError, einvoiceAdminApi } from '@/services/api-client';
 import {
   EINVOICE_LINES,
   EINVOICE_LINE_LABELS,
+  type DraftFlowResult,
   type EInvoiceLine,
   type EInvoiceLineConfig,
   type EInvoiceSettings,
@@ -29,6 +30,8 @@ export default function EInvoiceSettingsPage() {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
+  const [flowCode, setFlowCode] = useState('');
+  const [flowResult, setFlowResult] = useState<DraftFlowResult | null>(null);
 
   useEffect(() => {
     einvoiceAdminApi
@@ -81,6 +84,19 @@ export default function EInvoiceSettingsPage() {
       setPassword('');
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runDraftFlow() {
+    setBusy(true);
+    setError(null);
+    setFlowResult(null);
+    try {
+      setFlowResult(await einvoiceAdminApi.testDraftFlow(flowCode.trim() || undefined));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -154,7 +170,8 @@ export default function EInvoiceSettingsPage() {
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.dryRun} onChange={(e) => patch('dryRun', e.target.checked)} />
-            Chạy thử: chỉ dựng và lưu dữ liệu hóa đơn, <b>không</b> gửi sang MISA
+            Chạy thử nội bộ (dry run): chỉ lưu dữ liệu hóa đơn trong hệ thống, <b>không</b> gửi gì sang MISA — kể cả bản
+            nháp. <b>Bỏ tích</b> ô này để hệ thống tự tạo nháp trên MISA (muốn thử nhanh: dùng nút «Chạy thử luồng» bên dưới).
           </label>
           <div>
             <Label>Cách xuất hóa đơn khi gửi sang MISA</Label>
@@ -267,6 +284,47 @@ export default function EInvoiceSettingsPage() {
             >
               {JSON.stringify(testResult, null, 2)}
             </pre>
+          )}
+        </Card>
+
+        <Card className="space-y-4">
+          <h2 className="text-base font-semibold text-slate-900">Chạy thử luồng: khách thanh toán → hóa đơn NHÁP trên MISA</h2>
+          <p className="text-sm text-slate-600">
+            Giả lập đơn đã thanh toán + giao xong, dựng hóa đơn đúng như khi chạy thật, đăng nhập MISA rồi chỉ{' '}
+            <b>tạo bản nháp</b> (chưa ký, chưa phát hành). Không tạo đơn thật, không lưu gì vào hệ thống, không phụ thuộc
+            các ô Bật/Chạy thử ở trên. Hãy bấm <b>Lưu</b> trước để dùng cấu hình mới nhất. Bản nháp có mã{' '}
+            <code>TEST-…</code> — xem tại MISA → Hóa đơn máy tính tiền và xóa tay sau khi kiểm tra.
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-64">
+              <Label>Mã đơn thật để lấy dữ liệu (không bắt buộc)</Label>
+              <Input
+                className="mt-1 font-mono text-sm"
+                placeholder="Bỏ trống = dùng đơn mẫu"
+                value={flowCode}
+                onChange={(e) => setFlowCode(e.target.value)}
+              />
+            </div>
+            <Button type="button" disabled={busy} onClick={() => void runDraftFlow()}>
+              Chạy thử luồng tạo hóa đơn nháp
+            </Button>
+          </div>
+          {flowResult && (
+            <div className="space-y-2">
+              <ul className="space-y-1 text-sm">
+                {flowResult.steps.map((s, i) => (
+                  <li key={i} className={s.ok ? 'text-emerald-800' : 'font-semibold text-red-700'}>
+                    {s.ok ? '✓' : '✗'} <span className="font-mono text-xs">{s.step}</span> — {s.detail}
+                  </li>
+                ))}
+              </ul>
+              <p className={flowResult.ok ? 'text-sm font-semibold text-emerald-700' : 'text-sm font-semibold text-red-700'}>
+                {flowResult.ok ? 'Thành công: đã có hóa đơn nháp trên MISA.' : 'Chưa thành công — gửi nội dung bên dưới để xử lý.'}
+              </p>
+              <pre className="max-h-80 overflow-auto rounded-lg bg-slate-50 p-3 text-xs text-slate-800">
+                {JSON.stringify({ misaResponse: flowResult.misaResponse, payload: flowResult.payload }, null, 2)}
+              </pre>
+            </div>
           )}
         </Card>
 

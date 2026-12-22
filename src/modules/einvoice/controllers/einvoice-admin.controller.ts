@@ -20,7 +20,12 @@ import { PermissionsGuard } from '../../auth/guards/permissions.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { FINANCE_PERMISSIONS } from '../../finance/entities/finance.constants';
-import { ListEInvoicesQueryDto, PreviewEInvoiceDto, UpdateEInvoiceSettingsDto } from '../dto/einvoice.dto';
+import {
+  ListEInvoicesQueryDto,
+  PreviewEInvoiceDto,
+  TestDraftFlowDto,
+  UpdateEInvoiceSettingsDto,
+} from '../dto/einvoice.dto';
 import { EInvoiceRepository } from '../repositories/einvoice.repository';
 import { EInvoiceIssuerService } from '../services/einvoice-issuer.service';
 import { EInvoiceSettingsService } from '../services/einvoice-settings.service';
@@ -50,6 +55,12 @@ export class EInvoiceAdminController {
   @Roles(UserRole.SUPER_ADMIN)
   testConnection() {
     return this.issuer.testConnection();
+  }
+
+  @Post('test-draft-flow')
+  @Roles(UserRole.SUPER_ADMIN)
+  testDraftFlow(@Body() dto: TestDraftFlowDto) {
+    return this.issuer.runDraftTestFlow(dto.orderCode);
   }
 
   @Post('resume')

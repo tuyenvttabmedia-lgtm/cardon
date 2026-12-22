@@ -2947,6 +2947,12 @@ export const einvoiceAdminApi = {
       method: 'POST',
     });
   },
+  testDraftFlow(orderCode?: string) {
+    return apiRequest<import('@/types/einvoice').DraftFlowResult>('/admin/einvoice/test-draft-flow', {
+      method: 'POST',
+      body: { orderCode },
+    });
+  },
   draft(id: string) {
     return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/draft`, {
       method: 'POST',
