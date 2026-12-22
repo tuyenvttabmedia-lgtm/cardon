@@ -210,6 +210,7 @@ function CheckoutShellInner({
   const {
     methods: allPaymentMethods,
     feeBearerMode,
+    showServiceFeeLine,
     paymentMethodCode,
     setPaymentMethodCode,
     selectedMethod,
@@ -286,9 +287,10 @@ function CheckoutShellInner({
             orderQuantity,
             selectedMethod,
             feeBearerMode,
+            showServiceFeeLine,
           )
         : null,
-    [variant, orderQuantity, selectedMethod, feeBearerMode],
+    [variant, orderQuantity, selectedMethod, feeBearerMode, showServiceFeeLine],
   );
 
   const orderLimitPreview = useMemo(() => {

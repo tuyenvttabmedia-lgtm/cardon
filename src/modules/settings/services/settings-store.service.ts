@@ -446,10 +446,21 @@ export class SettingsStoreService implements OnModuleInit {
     return DEFAULT_PAYMENT_FEE_BEARER.mode ?? 'MERCHANT_ABSORBED';
   }
 
-  getPaymentFeeBearerAdminView(): { mode: StoredPaymentFeeBearerMode; source: 'database' | 'default' } {
+  /** Storefront display flag for the soft «Phí dịch vụ» line. Default OFF. */
+  resolveShowServiceFeeLine(): boolean {
+    const stored = this.getStored<StoredPaymentFeeBearer>(SETTINGS_KEYS.PAYMENT_FEE_BEARER);
+    return stored?.showServiceFeeLine === true;
+  }
+
+  getPaymentFeeBearerAdminView(): {
+    mode: StoredPaymentFeeBearerMode;
+    showServiceFeeLine: boolean;
+    source: 'database' | 'default';
+  } {
     const hasDb = this.hasDbSetting(SETTINGS_KEYS.PAYMENT_FEE_BEARER);
     return {
       mode: this.resolvePaymentFeeBearerMode(),
+      showServiceFeeLine: this.resolveShowServiceFeeLine(),
       source: hasDb ? 'database' : 'default',
     };
   }

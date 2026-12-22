@@ -19,6 +19,7 @@ export function usePaymentMethods() {
   const [methods, setMethods] = useState<PublicPaymentMethod[]>([]);
   const [feeBearerMode, setFeeBearerMode] =
     useState<PaymentFeeBearerMode>('MERCHANT_ABSORBED');
+  const [showServiceFeeLine, setShowServiceFeeLine] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [paymentMethodCode, setPaymentMethodCode] = useState<string | null>(null);
@@ -40,7 +41,11 @@ export function usePaymentMethods() {
       const payload = await res.json();
       const envelope = (payload?.data ?? payload) as
         | Array<Record<string, unknown>>
-        | { methods?: Array<Record<string, unknown>>; feeBearerMode?: unknown };
+        | {
+            methods?: Array<Record<string, unknown>>;
+            feeBearerMode?: unknown;
+            showServiceFeeLine?: unknown;
+          };
       const raw = Array.isArray(envelope)
         ? envelope
         : Array.isArray(envelope?.methods)
@@ -48,8 +53,10 @@ export function usePaymentMethods() {
           : [];
       if (!Array.isArray(envelope) && envelope && typeof envelope === 'object') {
         setFeeBearerMode(parsePaymentFeeBearerMode(envelope.feeBearerMode));
+        setShowServiceFeeLine(envelope.showServiceFeeLine === true);
       } else {
         setFeeBearerMode('MERCHANT_ABSORBED');
+        setShowServiceFeeLine(false);
       }
       const list: PublicPaymentMethod[] = raw.map((item) => ({
         methodCode: String(item.methodCode ?? item.code ?? ''),
@@ -107,6 +114,7 @@ export function usePaymentMethods() {
     methods,
     activeMethods,
     feeBearerMode,
+    showServiceFeeLine,
     paymentMethodCode,
     setPaymentMethodCode,
     selectedMethod,

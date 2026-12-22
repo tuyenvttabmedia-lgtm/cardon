@@ -116,8 +116,15 @@ export class SettingsAdminService {
     await this.persist(
       adminId,
       SETTINGS_KEYS.PAYMENT_FEE_BEARER,
-      { mode: dto.mode } as unknown as Prisma.InputJsonValue,
-      ['mode'],
+      {
+        mode: dto.mode ?? this.settingsStore.resolvePaymentFeeBearerMode(),
+        showServiceFeeLine:
+          dto.showServiceFeeLine ?? this.settingsStore.resolveShowServiceFeeLine(),
+      } as unknown as Prisma.InputJsonValue,
+      [
+        ...(dto.mode !== undefined ? ['mode'] : []),
+        ...(dto.showServiceFeeLine !== undefined ? ['showServiceFeeLine'] : []),
+      ],
     );
     return this.getPaymentFeeBearer();
   }

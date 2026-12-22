@@ -11,6 +11,8 @@ export class PaymentMethodsController {
       methods: this.settingsStore.getPublicPaymentMethods(),
       /** Retail only. eSIM clients must ignore this for charge amounts. */
       feeBearerMode: this.settingsStore.resolvePaymentFeeBearerMode(),
+      /** Display-only: storefront shows «Phí dịch vụ» when sell > face. Default false. */
+      showServiceFeeLine: this.settingsStore.resolveShowServiceFeeLine(),
     };
   }
 }
