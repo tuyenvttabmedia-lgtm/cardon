@@ -91,6 +91,10 @@ export class UpdateEInvoiceSettingsDto {
   password?: string;
 
   @IsOptional()
+  @IsIn(['DRAFT', 'PUBLISH'])
+  issueMode?: 'DRAFT' | 'PUBLISH';
+
+  @IsOptional()
   @IsIn([2, 5])
   signType?: number;
 

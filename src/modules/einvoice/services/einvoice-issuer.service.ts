@@ -21,6 +21,7 @@ import {
   MisaInvoiceData,
   buildMisaInvoice,
 } from '../entities/misa-invoice.builder';
+import { toMisaDraftInvoice } from '../entities/misa-draft.builder';
 import { MisaApiError, MisaMeinvoiceClient, MisaPublishItemResult } from '../providers/misa-meinvoice.client';
 import { EInvoiceOrderRow, EInvoiceRepository } from '../repositories/einvoice.repository';
 import { EInvoiceAlertService } from './einvoice-alert.service';
@@ -38,8 +39,21 @@ export interface EInvoiceTickResult {
   state: 'disabled' | 'no_start' | 'paused' | 'missing_credentials' | 'dry_run' | 'ran';
   created: number;
   issued: number;
+  /** Invoices pushed to MISA as drafts (draft mode only). */
+  drafted: number;
   retried: number;
   review: number;
+}
+
+interface DocCounts {
+  issued: number;
+  drafted: number;
+  retried: number;
+  review: number;
+}
+
+function newCounts(): DocCounts {
+  return { issued: 0, drafted: 0, retried: 0, review: 0 };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -87,7 +101,7 @@ export class EInvoiceIssuerService {
   }
 
   private async tick(): Promise<EInvoiceTickResult> {
-    const result: EInvoiceTickResult = { state: 'ran', created: 0, issued: 0, retried: 0, review: 0 };
+    const result: EInvoiceTickResult = { state: 'ran', created: 0, issued: 0, drafted: 0, retried: 0, review: 0 };
     const settings = await this.settingsService.resolve();
     if (!settings.enabled) return { ...result, state: 'disabled' };
     if (!settings.startFrom) return { ...result, state: 'no_start' };
@@ -105,8 +119,13 @@ export class EInvoiceIssuerService {
       if (await this.isPaused()) break;
       const docs = await this.repository.claimPending(new Date(), MISA_BATCH_SIZE);
       if (docs.length === 0) break;
-      const batch = await this.publishDocuments(settings, docs);
+      // Draft mode must never reach /invoice/publishing.
+      const batch =
+        settings.issueMode === 'PUBLISH'
+          ? await this.publishDocuments(settings, docs)
+          : await this.draftDocuments(settings, docs);
       result.issued += batch.issued;
+      result.drafted += batch.drafted;
       result.retried += batch.retried;
       result.review += batch.review;
       await sleep(BATCH_GAP_MS);
@@ -166,7 +185,13 @@ export class EInvoiceIssuerService {
 
   /** Rebuilds each payload with delivery InvDate and current tax rates, then publishes one MISA request. */
   private async publishDocuments(settings: ResolvedEInvoiceSettings, docs: EInvoiceDocument[]) {
-    const counts = { issued: 0, retried: 0, review: 0 };
+    const counts = newCounts();
+    const ready = await this.buildReady(settings, docs, counts);
+    if (ready.length === 0) return counts;
+    return this.sendPublish(settings, ready, counts);
+  }
+
+  private async buildReady(settings: ResolvedEInvoiceSettings, docs: EInvoiceDocument[], counts: DocCounts) {
     const ready: Array<{ doc: EInvoiceDocument; invoice: MisaInvoiceData }> = [];
 
     for (const doc of docs) {
@@ -192,8 +217,14 @@ export class EInvoiceIssuerService {
         counts.review++;
       }
     }
-    if (ready.length === 0) return counts;
+    return ready;
+  }
 
+  private async sendPublish(
+    settings: ResolvedEInvoiceSettings,
+    ready: Array<{ doc: EInvoiceDocument; invoice: MisaInvoiceData }>,
+    counts: DocCounts,
+  ) {
     let response;
     try {
       response = await this.client.publish(
@@ -231,11 +262,80 @@ export class EInvoiceIssuerService {
     return counts;
   }
 
+  /**
+   * Draft mode: rebuild each payload and create it as a DRAFT on the meInvoice web app.
+   * One request per invoice so a rejected invoice never hides the result of the others.
+   * Never calls /invoice/publishing — nothing is signed, numbered or sent to the tax authority.
+   */
+  private async draftDocuments(settings: ResolvedEInvoiceSettings, docs: EInvoiceDocument[]) {
+    const counts = newCounts();
+    const ready = await this.buildReady(settings, docs, counts);
+    if (ready.length === 0) return counts;
+
+    let templateId: string;
+    try {
+      templateId = await this.client.resolveDraftTemplateId(settings);
+    } catch (error) {
+      const code = error instanceof MisaApiError ? error.code : 'NETWORK_ERROR';
+      await this.handleBatchError(ready.map((r) => r.doc), code, errorMessage(error), counts);
+      return counts;
+    }
+
+    for (let i = 0; i < ready.length; i++) {
+      const { doc, invoice } = ready[i];
+      let response;
+      try {
+        response = await this.client.insertDrafts(settings, [toMisaDraftInvoice(invoice, templateId)]);
+      } catch (error) {
+        const code = error instanceof MisaApiError ? error.code : 'NETWORK_ERROR';
+        const message = errorMessage(error);
+        if (classifyMisaError(code) === 'BLOCKING') {
+          await this.pause(code, message);
+          for (const rest of ready.slice(i)) await this.releaseToPending(rest.doc, code, message);
+          counts.retried += ready.length - i;
+          return counts;
+        }
+        await this.handleBatchError([doc], code, message, counts);
+        continue;
+      }
+
+      if (response.success && response.errors.length === 0) {
+        await this.markDrafted(doc, response.raw);
+        counts.drafted++;
+        continue;
+      }
+      const code = response.errorCode ?? 'DRAFT_REJECTED';
+      const message = response.description ?? (response.errors.join('; ') || code);
+      if (classifyMisaError(code) === 'DUPLICATE') {
+        // Same RefID is already on MISA (e.g. earlier request timed out after MISA stored it).
+        await this.markDrafted(doc, response.raw);
+        counts.drafted++;
+        continue;
+      }
+      await this.handleBatchError([doc], code, message, counts, response.raw);
+      if (classifyMisaError(code) === 'BLOCKING') {
+        for (const rest of ready.slice(i + 1)) await this.releaseToPending(rest.doc, code, message);
+        counts.retried += ready.length - i - 1;
+        return counts;
+      }
+    }
+    return counts;
+  }
+
+  private async markDrafted(doc: EInvoiceDocument, raw: unknown) {
+    await this.repository.update(doc.id, {
+      status: EInvoiceDocumentStatus.DRAFTED,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      nextAttemptAt: null,
+      lastResponse: (raw ?? null) as Prisma.InputJsonValue,
+    });
+  }
   private async applyItemResult(
     settings: ResolvedEInvoiceSettings,
     doc: EInvoiceDocument,
     item: MisaPublishItemResult,
-    counts: { issued: number; retried: number; review: number },
+    counts: DocCounts,
   ) {
     if (!item.errorCode) {
       await this.markIssued(doc, item, item);
@@ -270,7 +370,7 @@ export class EInvoiceIssuerService {
     docs: EInvoiceDocument[],
     code: string,
     message: string,
-    counts: { issued: number; retried: number; review: number },
+    counts: DocCounts,
     raw?: unknown,
   ) {
     const action = classifyMisaError(code);
@@ -422,10 +522,32 @@ export class EInvoiceIssuerService {
     return this.repository.findById(id);
   }
 
+  /** Creates one PENDING document as a DRAFT on MISA now, regardless of the auto-issue switch. Never publishes. */
+  draftNow(id: string) {
+    return this.exclusive(async () => {
+      const settings = await this.settingsService.resolve();
+      const missing = missingCredentialFields(settings);
+      if (missing.length > 0) {
+        throw new BadRequestException(`Thiếu cấu hình MISA: ${missing.join(', ')}`);
+      }
+      const doc = await this.repository.findById(id);
+      if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
+      if (doc.status !== EInvoiceDocumentStatus.PENDING) {
+        throw new BadRequestException('Chỉ tạo nháp cho hóa đơn đang Chờ phát hành');
+      }
+      const claimed = await this.repository.claimOne(id, new Date());
+      if (!claimed) throw new BadRequestException('Hóa đơn đang được xử lý');
+      await this.draftDocuments(settings, [claimed]);
+      return this.repository.findById(id);
+    });
+  }
   /** Publishes one PENDING document now, regardless of the auto-issue switch. */
   publishNow(id: string) {
     return this.exclusive(async () => {
       const settings = await this.settingsService.resolve();
+      if (settings.issueMode !== 'PUBLISH') {
+        throw new BadRequestException('Đang ở chế độ chỉ tạo nháp — chuyển sang «Phát hành luôn» trong cấu hình MISA trước khi phát hành');
+      }
       const missing = missingCredentialFields(settings);
       if (missing.length > 0) {
         throw new BadRequestException(`Thiếu cấu hình MISA: ${missing.join(', ')}`);
@@ -495,6 +617,15 @@ export class EInvoiceIssuerService {
     } catch (error) {
       report.ok = false;
       report.templatesError = errorMessage(error);
+    }
+    if (settings.invSeries) {
+      // Draft API uses its own token + template id; this is what draft mode needs.
+      try {
+        report.draftTemplateId = await this.client.resolveDraftTemplateId(settings);
+      } catch (error) {
+        report.ok = false;
+        report.draftError = errorMessage(error);
+      }
     }
     if (settings.signType === 2) {
       try {

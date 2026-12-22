@@ -22,6 +22,7 @@ const STATUS_TONE: Record<EInvoiceStatus, 'success' | 'warning' | 'danger' | 'in
   NEEDS_REVIEW: 'danger',
   SKIPPED: 'neutral',
   DRY_RUN: 'violet',
+  DRAFTED: 'info',
 };
 
 const STATUSES = Object.keys(EINVOICE_STATUS_LABELS) as EInvoiceStatus[];
@@ -106,7 +107,9 @@ export function FinanceEInvoicePanel() {
       ? 'Đang tắt'
       : summary.dryRun
         ? 'Chạy thử (không gửi MISA)'
-        : 'Phát hành thật';
+        : summary.issueMode === 'PUBLISH'
+          ? 'Phát hành thật'
+          : 'Chỉ tạo nháp trên MISA (chưa phát hành)';
 
   return (
     <div className="space-y-4">
@@ -276,6 +279,20 @@ export function FinanceEInvoicePanel() {
                         </Button>
                       )}
                       {canManage && doc.status === 'PENDING' && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={busyId === doc.id}
+                          onClick={() => {
+                            if (window.confirm(`Tạo hóa đơn NHÁP trên MISA cho đơn ${doc.order.orderCode}? (chưa phát hành)`)) {
+                              void act(doc.id, () => einvoiceAdminApi.draft(doc.id));
+                            }
+                          }}
+                        >
+                          Tạo nháp MISA
+                        </Button>
+                      )}
+                      {canManage && doc.status === 'PENDING' && summary?.issueMode === 'PUBLISH' && (
                         <Button
                           size="sm"
                           disabled={busyId === doc.id}

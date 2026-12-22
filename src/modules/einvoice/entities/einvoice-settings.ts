@@ -26,9 +26,13 @@ export interface EInvoiceLineConfig {
   goodsNameTemplate: string;
 }
 
+export type EInvoiceIssueMode = 'DRAFT' | 'PUBLISH';
+
 export interface StoredEInvoiceSettings {
   enabled?: boolean;
   dryRun?: boolean;
+  /** DRAFT = only create drafts on MISA (never publish). Missing value = DRAFT. */
+  issueMode?: string;
   baseUrl?: string;
   clientId?: string;
   clientSecretEnc?: string;
@@ -49,6 +53,7 @@ export interface StoredEInvoiceSettings {
 export interface ResolvedEInvoiceSettings {
   enabled: boolean;
   dryRun: boolean;
+  issueMode: EInvoiceIssueMode;
   baseUrl: string;
   clientId: string;
   clientSecret: string;
@@ -147,6 +152,8 @@ export function resolveEInvoiceSettings(
   return {
     enabled: s.enabled === true,
     dryRun: s.dryRun !== false,
+    // Safe default: anything but an explicit PUBLISH stays draft-only.
+    issueMode: s.issueMode === 'PUBLISH' ? 'PUBLISH' : 'DRAFT',
     baseUrl: (s.baseUrl?.trim() || DEFAULT_MISA_BASE_URL).replace(/\/+$/, ''),
     clientId: s.clientId?.trim() ?? '',
     clientSecret: decrypt(s.clientSecretEnc)?.trim() ?? '',

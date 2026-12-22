@@ -49,7 +49,10 @@ export default function EInvoiceSettingsPage() {
 
   async function save() {
     if (!form) return;
-    if (form.enabled && !form.dryRun && !window.confirm('Bật phát hành THẬT: MISA sẽ xuất hóa đơn có giá trị pháp lý cho đơn mới. Tiếp tục?')) {
+    if (form.issueMode === 'PUBLISH' && !window.confirm('Chế độ PHÁT HÀNH LUÔN: hóa đơn gửi sang MISA sẽ được ký và phát hành (có giá trị pháp lý). Tiếp tục lưu?')) {
+      return;
+    }
+    if (form.enabled && !form.dryRun && form.issueMode === 'PUBLISH' && !window.confirm('Bật phát hành THẬT: MISA sẽ xuất hóa đơn có giá trị pháp lý cho đơn mới. Tiếp tục?')) {
       return;
     }
     setBusy(true);
@@ -58,6 +61,7 @@ export default function EInvoiceSettingsPage() {
       const next = await einvoiceAdminApi.updateSettings({
         enabled: form.enabled,
         dryRun: form.dryRun,
+        issueMode: form.issueMode,
         baseUrl: form.baseUrl,
         clientId: form.clientId,
         taxCode: form.taxCode,
@@ -101,7 +105,13 @@ export default function EInvoiceSettingsPage() {
     return error ? <ErrorMessage message={error} /> : <p className="text-slate-500">{vi.app.loading}</p>;
   }
 
-  const mode = !form.enabled ? 'Tắt' : form.dryRun ? 'Chạy thử (không gửi MISA)' : 'Phát hành thật';
+  const mode = !form.enabled
+    ? 'Tắt'
+    : form.dryRun
+      ? 'Chạy thử (không gửi MISA)'
+      : form.issueMode === 'PUBLISH'
+        ? 'Phát hành thật'
+        : 'Chỉ tạo nháp trên MISA (chưa phát hành)';
 
   return (
     <RequireRole role="SUPER_ADMIN">
@@ -118,7 +128,7 @@ export default function EInvoiceSettingsPage() {
           </div>
           <p
             className={
-              form.enabled && !form.dryRun
+              form.enabled && !form.dryRun && form.issueMode === 'PUBLISH'
                 ? 'rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900'
                 : 'rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900'
             }
@@ -146,6 +156,21 @@ export default function EInvoiceSettingsPage() {
             <input type="checkbox" checked={form.dryRun} onChange={(e) => patch('dryRun', e.target.checked)} />
             Chạy thử: chỉ dựng và lưu dữ liệu hóa đơn, <b>không</b> gửi sang MISA
           </label>
+          <div>
+            <Label>Cách xuất hóa đơn khi gửi sang MISA</Label>
+            <Select
+              className="mt-1"
+              value={form.issueMode}
+              onChange={(e) => patch('issueMode', e.target.value === 'PUBLISH' ? 'PUBLISH' : 'DRAFT')}
+            >
+              <option value="DRAFT">Chỉ tạo hóa đơn NHÁP (kế toán kiểm tra và phát hành trên MISA) — an toàn</option>
+              <option value="PUBLISH">Phát hành luôn (ký + phát hành tự động, có giá trị pháp lý)</option>
+            </Select>
+            <p className="mt-1 text-xs text-slate-500">
+              Chế độ nháp không bao giờ gọi API phát hành. Ở chế độ này nút «Phát hành ngay» bị khóa. Hóa đơn nháp xem
+              tại MISA → Hóa đơn máy tính tiền.
+            </p>
+          </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.sendEmail} onChange={(e) => patch('sendEmail', e.target.checked)} />
             MISA gửi email hóa đơn cho khách (email của đơn hàng)

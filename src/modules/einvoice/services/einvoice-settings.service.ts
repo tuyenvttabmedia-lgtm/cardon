@@ -68,6 +68,7 @@ export class EInvoiceSettingsService {
     return {
       enabled: resolved.enabled,
       dryRun: resolved.dryRun,
+      issueMode: resolved.issueMode,
       baseUrl: resolved.baseUrl,
       clientId: resolved.clientId,
       clientSecret: this.encryption.maskSecret(resolved.clientSecret || undefined),
@@ -103,6 +104,7 @@ export class EInvoiceSettingsService {
       ...current,
       enabled,
       dryRun: dto.dryRun ?? current.dryRun ?? true,
+      issueMode: dto.issueMode ?? current.issueMode ?? 'DRAFT',
       baseUrl: dto.baseUrl !== undefined ? dto.baseUrl.trim() : current.baseUrl,
       clientId: dto.clientId !== undefined ? dto.clientId.trim() : current.clientId,
       clientSecretEnc: this.mergeSecret(dto.clientSecret, current.clientSecretEnc),
@@ -132,6 +134,7 @@ export class EInvoiceSettingsService {
         updatedFields: Object.keys(dto),
         enabled: next.enabled,
         dryRun: next.dryRun,
+        issueMode: next.issueMode,
       },
     });
     return this.getAdminView();

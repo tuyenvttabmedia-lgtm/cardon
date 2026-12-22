@@ -50,6 +50,17 @@ export interface MisaStatusItem {
 
 type Json = Record<string, unknown>;
 
+/** `invoice` = publish API; `web` = draft API on the meInvoice web app (`/invoiceweb/*`). */
+export type MisaScope = 'invoice' | 'web';
+
+export interface MisaDraftResult {
+  success: boolean;
+  errorCode: string | null;
+  description: string | null;
+  errors: string[];
+  raw: unknown;
+}
+
 /** MISA mixes PascalCase and camelCase between endpoints. */
 export function pickField(obj: unknown, name: string): unknown {
   if (!obj || typeof obj !== 'object') return undefined;
@@ -105,6 +116,22 @@ export function parsePublishResponse(body: unknown): MisaPublishResult {
   };
 }
 
+export function parseDraftResponse(body: unknown): MisaDraftResult {
+  const rawErrors = pickField(body, 'Errors') ?? pickField(body, 'Error');
+  const errors = Array.isArray(rawErrors)
+    ? rawErrors.map((e) => (typeof e === 'string' ? e : JSON.stringify(e)))
+    : typeof rawErrors === 'string' && rawErrors.trim()
+      ? [rawErrors.trim()]
+      : [];
+  return {
+    success: pickField(body, 'Success') === true,
+    errorCode: str(pickField(body, 'ErrorCode')),
+    description: str(pickField(body, 'DescriptionErrorCode')),
+    errors,
+    raw: body,
+  };
+}
+
 export function parseStatusResponse(body: unknown): MisaStatusItem[] {
   return parseMaybeJsonArray(pickField(body, 'Data')).map((row) => ({
     transactionId: str(pickField(row, 'TransactionID')),
@@ -123,14 +150,20 @@ export class MisaMeinvoiceClient {
   private readonly logger = new Logger(MisaMeinvoiceClient.name);
   private token: { value: string; key: string; obtainedAt: number } | null = null;
   private lastLoginFailure: { key: string; at: number; code: string } | null = null;
+  /** Draft API (`/invoiceweb/*`) has its own token endpoint, so cache it separately. */
+  private webToken: { value: string; key: string; obtainedAt: number } | null = null;
+  private webLoginFailure: { key: string; at: number; code: string } | null = null;
+  private templateIdCache: { key: string; id: string; at: number } | null = null;
 
   clearToken(): void {
     this.token = null;
+    this.webToken = null;
   }
 
   /** Manual «Kiểm tra kết nối» is a single call — don't let a stale cooldown hide the real result. */
   resetLoginCooldown(): void {
     this.lastLoginFailure = null;
+    this.webLoginFailure = null;
   }
 
   /** Includes secrets so editing ClientSecret/password never reuses a stale token or cooldown. */
@@ -145,29 +178,23 @@ export class MisaMeinvoiceClient {
     ].join('|');
   }
 
-  async getToken(settings: ResolvedEInvoiceSettings, force = false): Promise<string> {
+  async getToken(settings: ResolvedEInvoiceSettings, force = false, scope: MisaScope = 'invoice'): Promise<string> {
+    const web = scope === 'web';
     const missing = missingCredentialFields(settings).filter((f) => f !== 'invSeries');
     if (missing.length > 0) {
       throw new MisaApiError('MISSING_CREDENTIALS', `Thiếu cấu hình MISA: ${missing.join(', ')}`);
     }
     const key = this.cacheKey(settings);
-    if (
-      !force &&
-      this.token &&
-      this.token.key === key &&
-      Date.now() - this.token.obtainedAt < TOKEN_TTL_MS
-    ) {
-      return this.token.value;
+    const cached = web ? this.webToken : this.token;
+    if (!force && cached && cached.key === key && Date.now() - cached.obtainedAt < TOKEN_TTL_MS) {
+      return cached.value;
     }
-    if (
-      this.lastLoginFailure &&
-      this.lastLoginFailure.key === key &&
-      Date.now() - this.lastLoginFailure.at < LOGIN_FAILURE_COOLDOWN_MS
-    ) {
-      throw new MisaApiError('LOGIN_FAILED', `Đăng nhập MISA vừa lỗi (${this.lastLoginFailure.code}), chờ 60 giây`);
+    const failure = web ? this.webLoginFailure : this.lastLoginFailure;
+    if (failure && failure.key === key && Date.now() - failure.at < LOGIN_FAILURE_COOLDOWN_MS) {
+      throw new MisaApiError('LOGIN_FAILED', `Đăng nhập MISA vừa lỗi (${failure.code}), chờ 60 giây`);
     }
 
-    const body = await this.send(settings, 'POST', '/invoice/token', {
+    const body = await this.send(settings, 'POST', web ? '/invoiceweb/token' : '/invoice/token', {
       headers: { ClientSecret: settings.clientSecret },
       body: { taxcode: settings.taxCode, username: settings.username, password: settings.password },
     });
@@ -177,7 +204,8 @@ export class MisaMeinvoiceClient {
       const code = str(pickField(body, 'ErrorCode')) ?? 'LOGIN_FAILED';
       const detail =
         str(pickField(body, 'DescriptionErrorCode')) ?? str(pickField(body, 'Errors')) ?? null;
-      this.lastLoginFailure = { key, at: Date.now(), code };
+      if (web) this.webLoginFailure = { key, at: Date.now(), code };
+      else this.lastLoginFailure = { key, at: Date.now(), code };
       throw new MisaApiError(
         'LOGIN_FAILED',
         `Đăng nhập MISA thất bại: ${code}${detail && detail !== code ? ` — ${detail}` : ''}. ` +
@@ -185,8 +213,13 @@ export class MisaMeinvoiceClient {
           'và ứng dụng đã được MISA duyệt sản phẩm meInvoice.',
       );
     }
-    this.lastLoginFailure = null;
-    this.token = { value: token, key, obtainedAt: Date.now() };
+    if (web) {
+      this.webLoginFailure = null;
+      this.webToken = { value: token, key, obtainedAt: Date.now() };
+    } else {
+      this.lastLoginFailure = null;
+      this.token = { value: token, key, obtainedAt: Date.now() };
+    }
     return token;
   }
 
@@ -201,6 +234,49 @@ export class MisaMeinvoiceClient {
     });
     this.assertSuccess(body);
     return parseMaybeJsonArray(pickField(body, 'Data'));
+  }
+
+  /** Draft templates (`/invoiceweb/templates`) — IPTemplateID is what `/invoiceweb/insert` needs. */
+  async getWebTemplates(settings: ResolvedEInvoiceSettings, year?: number): Promise<Json[]> {
+    const flags = seriesFlags(settings.invSeries || '1C');
+    const body = await this.authorized(settings, 'GET', '/invoiceweb/templates', {
+      scope: 'web',
+      query: {
+        invoiceWithCode: String(flags.invoiceWithCode),
+        ticket: 'false',
+        year: String(year ?? new Date().getFullYear()),
+      },
+    });
+    this.assertSuccess(body);
+    return parseMaybeJsonArray(pickField(body, 'Data'));
+  }
+
+  /** IPTemplateID of the configured series; cached 30 min (token/templates endpoints are rate limited). */
+  async resolveDraftTemplateId(settings: ResolvedEInvoiceSettings): Promise<string> {
+    const key = `${this.cacheKey(settings)}|${settings.invSeries}`;
+    if (this.templateIdCache && this.templateIdCache.key === key && Date.now() - this.templateIdCache.at < 30 * 60_000) {
+      return this.templateIdCache.id;
+    }
+    const templates = await this.getWebTemplates(settings);
+    const match = templates.find((t) => str(pickField(t, 'InvSeries')) === settings.invSeries);
+    const id = match ? str(pickField(match, 'IPTemplateID') ?? pickField(match, 'TemplateID')) : null;
+    if (!id) {
+      throw new MisaApiError(
+        'TEMPLATE_NOT_FOUND',
+        `Không tìm thấy mẫu hóa đơn nháp cho ký hiệu ${settings.invSeries} trên MISA (kiểm tra ký hiệu và năm).`,
+      );
+    }
+    this.templateIdCache = { key, id, at: Date.now() };
+    return id;
+  }
+
+  /** Creates DRAFT invoices on the meInvoice web app. Never publishes / signs / issues. */
+  async insertDrafts(settings: ResolvedEInvoiceSettings, invoices: Json[]): Promise<MisaDraftResult> {
+    if (invoices.length === 0 || invoices.length > 30) {
+      throw new Error('MISA draft insert accepts 1–30 invoices per request');
+    }
+    const body = await this.authorized(settings, 'POST', '/invoiceweb/insert', { scope: 'web', body: invoices });
+    return parseDraftResponse(body);
   }
 
   async getCertificates(settings: ResolvedEInvoiceSettings): Promise<Json[]> {
@@ -269,14 +345,19 @@ export class MisaMeinvoiceClient {
     settings: ResolvedEInvoiceSettings,
     method: 'GET' | 'POST',
     path: string,
-    options: { query?: Record<string, string>; body?: unknown } = {},
+    options: { query?: Record<string, string>; body?: unknown; scope?: MisaScope } = {},
   ): Promise<unknown> {
+    const scope = options.scope ?? 'invoice';
     for (let attempt = 0; attempt < 2; attempt++) {
-      const token = await this.getToken(settings, attempt > 0);
+      const token = await this.getToken(settings, attempt > 0, scope);
       try {
         const body = await this.send(settings, method, path, {
-          ...options,
-          headers: { Authorization: `Bearer ${token}` },
+          query: options.query,
+          body: options.body,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(scope === 'web' ? { TaxCode: settings.taxCode } : {}),
+          },
         });
         const code = str(pickField(body, 'ErrorCode'));
         if (attempt === 0 && pickField(body, 'Success') !== true && classifyMisaError(code) === 'AUTH') {

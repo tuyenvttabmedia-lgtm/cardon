@@ -1844,6 +1844,8 @@ enum EInvoiceDocumentStatus {
   NEEDS_REVIEW
   SKIPPED
   DRY_RUN
+  /// Pushed to MISA web app as a draft (not published). Accountant publishes in MISA.
+  DRAFTED
 }
 
 /// Retail e-invoice issued through MISA meInvoice. One per order; ref_id is the MISA RefID.
