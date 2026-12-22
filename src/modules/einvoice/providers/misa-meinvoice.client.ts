@@ -407,7 +407,12 @@ export class MisaMeinvoiceClient {
       throw new MisaApiError('TooManyRequests', 'MISA giới hạn tần suất (429)', 429);
     }
     if (response.status === 401 || response.status === 403) {
-      throw new MisaApiError('HTTP_401', `MISA từ chối truy cập (${response.status})`, response.status);
+      const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 300);
+      throw new MisaApiError(
+        'HTTP_401',
+        `MISA từ chối truy cập (${response.status}) tại ${method} ${path}${snippet ? `: ${snippet}` : ''}`,
+        response.status,
+      );
     }
     if (response.status >= 500) {
       throw new MisaApiError('HTTP_5XX', `MISA lỗi máy chủ (${response.status})`, response.status);
