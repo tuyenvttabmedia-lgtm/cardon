@@ -142,6 +142,17 @@ export function parseStatusResponse(body: unknown): MisaStatusItem[] {
   }));
 }
 
+/** Shape of an unknown MISA payload for diagnostics: keys, types and lengths only — no values. */
+export function describeShape(value: unknown): string {
+  if (typeof value === 'string') return `string(len ${value.length})`;
+  if (value && typeof value === 'object') {
+    return Object.entries(value as Json)
+      .map(([k, v]) => `${k}:${typeof v === 'string' ? `str(${v.length})` : typeof v}`)
+      .join(', ');
+  }
+  return String(value);
+}
+
 @Injectable()
 export class MisaMeinvoiceClient {
   private readonly logger = new Logger(MisaMeinvoiceClient.name);
@@ -150,6 +161,8 @@ export class MisaMeinvoiceClient {
   private templateIdCache: { key: string; id: string; at: number } | null = null;
   /** The draft API (`/invoiceweb/*`, meInvoice web app) has its own token endpoint and token. */
   private webToken: { value: string; key: string; obtainedAt: number } | null = null;
+  /** Key names + value lengths of the last /invoiceweb/token Data (never the secret value). */
+  webTokenShape: string | null = null;
   private webLoginFailure: { key: string; at: number; code: string } | null = null;
 
   clearToken(): void {
@@ -200,7 +213,11 @@ export class MisaMeinvoiceClient {
       body: { taxcode: settings.taxCode, username: settings.username, password: settings.password },
     });
     const data = pickField(body, 'Data');
-    const token = typeof data === 'string' ? data.trim() : str(pickField(data, 'Token') ?? pickField(data, 'AccessToken'));
+    const token =
+      typeof data === 'string'
+        ? data.trim()
+        : str(pickField(data, 'Token') ?? pickField(data, 'AccessToken') ?? pickField(data, 'access_token'));
+    if (web) this.webTokenShape = describeShape(data);
     if (pickField(body, 'Success') !== true || !token) {
       const code = str(pickField(body, 'ErrorCode')) ?? 'LOGIN_FAILED';
       const detail =
