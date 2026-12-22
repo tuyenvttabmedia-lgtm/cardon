@@ -157,3 +157,10 @@ export class PreviewEInvoiceDto {
   @MaxLength(64)
   orderCode!: string;
 }
+
+export class TestDraftFlowDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  orderCode?: string;
+}

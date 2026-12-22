@@ -93,3 +93,12 @@ export interface EInvoiceSummary {
 export type EInvoicePreview =
   | { ok: true; invoice: Record<string, unknown>; totals: { amountWithoutVat: number; vatAmount: number; amount: number } }
   | { ok: false; code: string; message: string };
+
+export interface DraftFlowResult {
+  ok: boolean;
+  steps: Array<{ step: string; ok: boolean; detail: string }>;
+  refId?: string;
+  buyerOrderCode?: string;
+  payload?: Record<string, unknown>;
+  misaResponse?: unknown;
+}

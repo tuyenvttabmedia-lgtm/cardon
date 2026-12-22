@@ -78,6 +78,7 @@ function setup(stored: Record<string, unknown> = {}) {
     status: jest.fn(),
     resolveDraftTemplateId: jest.fn().mockResolvedValue('TPL-1'),
     insertDrafts: jest.fn(),
+    getToken: jest.fn().mockResolvedValue('tok'),
   };
   const alerts = { alert: jest.fn().mockResolvedValue(undefined) };
   let pausedUntil = 0;
@@ -267,6 +268,30 @@ describe('EInvoiceIssuerService', () => {
       await issuer.draftNow('doc-1');
       expect(client.insertDrafts).toHaveBeenCalledTimes(1);
       expect(client.publish).not.toHaveBeenCalled();
+    });
+
+    it('test flow: sample paid order → MISA draft, nothing stored or published', async () => {
+      const { issuer, repository, client } = setup({ issueMode: 'DRAFT', dryRun: true, enabled: false });
+      client.insertDrafts.mockResolvedValue({ success: true, errorCode: null, description: null, errors: [], raw: { Success: true } });
+      const result = (await issuer.runDraftTestFlow()) as { ok: boolean; steps: Array<{ step: string; ok: boolean }>; buyerOrderCode: string };
+      expect(result.ok).toBe(true);
+      expect(result.steps.map((s) => s.step)).toEqual(['order', 'build', 'token', 'template', 'draft']);
+      expect(result.buyerOrderCode).toMatch(/^TEST-MAU-/);
+      const sent = client.insertDrafts.mock.calls[0][1][0];
+      expect(sent).toMatchObject({ InvoiceTemplateID: 'TPL-1', BuyerOrderCode: result.buyerOrderCode });
+      expect(sent.InvoiceDetails).toHaveLength(2);
+      expect(client.publish).not.toHaveBeenCalled();
+      expect(repository.createDocument).not.toHaveBeenCalled();
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('test flow reports MISA rejection with the raw response', async () => {
+      const { issuer, client } = setup({ issueMode: 'DRAFT' });
+      client.insertDrafts.mockResolvedValue({ success: false, errorCode: 'InvalidData', description: 'sai', errors: [], raw: { Success: false } });
+      const result = (await issuer.runDraftTestFlow()) as { ok: boolean; steps: Array<{ step: string; ok: boolean; detail: string }>; misaResponse: unknown };
+      expect(result.ok).toBe(false);
+      expect(result.steps[result.steps.length - 1]).toMatchObject({ step: 'draft', ok: false });
+      expect(result.misaResponse).toEqual({ Success: false });
     });
 
     it('publishNow is refused while in draft mode', async () => {
