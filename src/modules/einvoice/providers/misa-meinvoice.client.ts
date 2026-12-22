@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ResolvedEInvoiceSettings, missingCredentialFields, seriesFlags } from '../entities/einvoice-settings';
 import { classifyMisaError } from '../entities/misa-error.classifier';
@@ -287,6 +288,59 @@ export class MisaMeinvoiceClient {
       web: true,
     });
     return parseDraftResponse(body);
+  }
+
+  /** Claim names (and short values) of the draft-API JWT, to compare with what `/invoiceweb/insert` expects. */
+  static describeJwt(token: string): Record<string, string> {
+    try {
+      const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as Json;
+      return Object.fromEntries(
+        Object.entries(payload).map(([k, v]) => [k, String(typeof v === 'object' ? JSON.stringify(v) : v).slice(0, 60)]),
+      );
+    } catch {
+      return { error: 'not a JWT' };
+    }
+  }
+
+  /**
+   * Diagnostics for `/invoiceweb/insert` 401: tries header variants (stops at the first success) and reports the raw
+   * status + body of each. Every attempt carries a fresh RefID, so a success just leaves one TEST draft behind.
+   */
+  async probeDraftInsert(settings: ResolvedEInvoiceSettings, invoice: Json) {
+    const webToken = await this.getWebToken(settings, true);
+    const invoiceToken = await this.getToken(settings);
+    const taxCode = settings.taxCode;
+    const variants: Array<{ name: string; headers: Record<string, string> }> = [
+      { name: 'web token, Bearer, TaxCode (hiện tại)', headers: { Authorization: `Bearer ${webToken}`, TaxCode: taxCode } },
+      { name: 'web token không có chữ Bearer', headers: { Authorization: webToken, TaxCode: taxCode } },
+      { name: 'web token, Bearer, không TaxCode', headers: { Authorization: `Bearer ${webToken}` } },
+      {
+        name: 'web token, Bearer, TaxCode, ClientSecret',
+        headers: { Authorization: `Bearer ${webToken}`, TaxCode: taxCode, ClientSecret: settings.clientSecret },
+      },
+      { name: 'invoice token, Bearer, TaxCode', headers: { Authorization: `Bearer ${invoiceToken}`, TaxCode: taxCode } },
+    ];
+    const results: Array<{ variant: string; status: number | string; body: string }> = [];
+    let workingVariant: string | null = null;
+    for (const v of variants) {
+      try {
+        const response = await fetch(new URL(`${settings.baseUrl}/invoiceweb/insert`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ClientID: settings.clientId, ...v.headers },
+          body: JSON.stringify([{ ...invoice, RefID: randomUUID() }]),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        const text = (await response.text()).replace(/\s+/g, ' ').trim().slice(0, 300);
+        results.push({ variant: v.name, status: response.status, body: text });
+        if (response.ok && /"success"\s*:\s*true/i.test(text)) {
+          workingVariant = v.name;
+          break;
+        }
+      } catch (error) {
+        results.push({ variant: v.name, status: 'ERROR', body: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return { webTokenClaims: MisaMeinvoiceClient.describeJwt(webToken), results, workingVariant };
   }
 
   async getCertificates(settings: ResolvedEInvoiceSettings): Promise<Json[]> {

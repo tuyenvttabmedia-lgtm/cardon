@@ -101,4 +101,5 @@ export interface DraftFlowResult {
   buyerOrderCode?: string;
   payload?: Record<string, unknown>;
   misaResponse?: unknown;
+  probe?: unknown;
 }
