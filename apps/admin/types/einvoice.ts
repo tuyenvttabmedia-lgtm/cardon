@@ -22,6 +22,7 @@ export interface EInvoiceLineConfig {
 export interface EInvoiceSettings {
   enabled: boolean;
   dryRun: boolean;
+  issueMode: 'DRAFT' | 'PUBLISH';
   baseUrl: string;
   clientId: string;
   clientSecret?: string;
@@ -45,7 +46,7 @@ export type EInvoiceSettingsUpdate = Partial<
   Omit<EInvoiceSettings, 'clientSecretConfigured' | 'passwordConfigured' | 'startFrom' | 'missing' | 'lines'>
 > & { lines?: Partial<Record<EInvoiceLine, Partial<EInvoiceLineConfig>>> };
 
-export type EInvoiceStatus = 'PENDING' | 'PUBLISHING' | 'ISSUED' | 'NEEDS_REVIEW' | 'SKIPPED' | 'DRY_RUN';
+export type EInvoiceStatus = 'PENDING' | 'PUBLISHING' | 'ISSUED' | 'NEEDS_REVIEW' | 'SKIPPED' | 'DRY_RUN' | 'DRAFTED';
 
 export const EINVOICE_STATUS_LABELS: Record<EInvoiceStatus, string> = {
   PENDING: 'Chờ phát hành',
@@ -54,6 +55,7 @@ export const EINVOICE_STATUS_LABELS: Record<EInvoiceStatus, string> = {
   NEEDS_REVIEW: 'Cần xem',
   SKIPPED: 'Bỏ qua',
   DRY_RUN: 'Chạy thử',
+  DRAFTED: 'Đã tạo nháp',
 };
 
 export interface EInvoiceDocument {
@@ -82,6 +84,7 @@ export interface EInvoiceDocument {
 export interface EInvoiceSummary {
   enabled: boolean;
   dryRun: boolean;
+  issueMode: 'DRAFT' | 'PUBLISH';
   startFrom: string | null;
   pause: { paused: boolean; until: string | null; reason: string | null };
   counts: Partial<Record<EInvoiceStatus, number>>;

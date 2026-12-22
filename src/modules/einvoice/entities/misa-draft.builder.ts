@@ -1,0 +1,71 @@
+import { MisaInvoiceData } from './misa-invoice.builder';
+
+export type MisaDraftInvoice = Record<string, unknown>;
+
+/** "8%" → 8, "KCT" / "KKKNT" (no VAT) → 0. */
+export function vatRateFromName(name: string): number {
+  const match = /^(\d+(?:[.,]\d+)?)\s*%?$/.exec(name.trim());
+  return match ? Number(match[1].replace(',', '.')) : 0;
+}
+
+function compact<T extends Record<string, unknown>>(obj: T): T {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined && v !== null && v !== '')) as T;
+}
+
+/**
+ * Maps the publishing payload to the web-app draft schema of `POST /invoiceweb/insert`.
+ * The result only ever creates a DRAFT in meInvoice — it carries no signing / issuing instruction.
+ */
+export function toMisaDraftInvoice(
+  invoice: MisaInvoiceData,
+  templateId: string,
+  nowIso: string = new Date().toISOString(),
+): MisaDraftInvoice {
+  return compact({
+    RefID: invoice.RefID,
+    InvoiceTemplateID: templateId,
+    InvSeries: invoice.InvSeries,
+    InvDate: invoice.InvDate,
+    AccountObjectName: invoice.BuyerLegalName,
+    AccountObjectTaxCode: invoice.BuyerTaxCode,
+    AccountObjectAddress: invoice.BuyerAddress,
+    ContactName: invoice.BuyerFullName,
+    ReceiverName: invoice.ReceiverName,
+    ReceiverEmail: invoice.ReceiverEmail,
+    BuyerOrderCode: invoice.BuyerOrderCode,
+    PaymentMethod: invoice.PaymentMethodName,
+    CurrencyCode: invoice.CurrencyCode,
+    ExchangeRate: invoice.ExchangeRate,
+    DiscountRate: 0,
+    TotalSaleAmountOC: invoice.TotalSaleAmountOC,
+    TotalSaleAmount: invoice.TotalSaleAmount,
+    TotalDiscountAmountOC: 0,
+    TotalDiscountAmount: 0,
+    TotalVATAmountOC: invoice.TotalVATAmountOC,
+    TotalVATAmount: invoice.TotalVATAmount,
+    TotalAmountOC: invoice.TotalAmountOC,
+    TotalAmount: invoice.TotalAmount,
+    TotalAmountInWords: invoice.TotalAmountInWords,
+    CreatedDate: nowIso,
+    ModifiedDate: nowIso,
+    EInvoiceStatus: 1,
+    InvoiceDetails: invoice.OriginalInvoiceDetail.map((d, index) => ({
+      InventoryItemType: 0,
+      InventoryItemCode: d.ItemCode,
+      Description: d.ItemName,
+      SortOrderView: index + 1,
+      SortOrder: d.SortOrder,
+      UnitName: d.UnitName,
+      Quantity: d.Quantity,
+      UnitPrice: d.UnitPrice,
+      AmountOC: d.AmountOC,
+      Amount: d.Amount,
+      DiscountRate: 0,
+      DiscountAmountOC: 0,
+      DiscountAmount: 0,
+      VATRate: vatRateFromName(d.VATRateName),
+      VATAmountOC: d.VATAmountOC,
+      VATAmount: d.VATAmount,
+    })),
+  });
+}

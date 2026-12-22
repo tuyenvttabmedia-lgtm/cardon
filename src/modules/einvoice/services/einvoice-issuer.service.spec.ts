@@ -53,6 +53,7 @@ function setup(stored: Record<string, unknown> = {}) {
     {
       enabled: true,
       dryRun: false,
+      issueMode: 'PUBLISH',
       startFrom: '2026-12-01T00:00:00Z',
       clientId: 'cid',
       taxCode: '0101',
@@ -69,10 +70,14 @@ function setup(stored: Record<string, unknown> = {}) {
     releaseStalePublishing: jest.fn().mockResolvedValue({ count: 0 }),
     claimPending: jest.fn().mockResolvedValueOnce([doc()]).mockResolvedValue([]),
     update: jest.fn().mockResolvedValue({}),
+    findById: jest.fn().mockResolvedValue(doc({ status: EInvoiceDocumentStatus.PENDING })),
+    claimOne: jest.fn().mockResolvedValue(doc()),
   };
   const client = {
     publish: jest.fn(),
     status: jest.fn(),
+    resolveDraftTemplateId: jest.fn().mockResolvedValue('TPL-1'),
+    insertDrafts: jest.fn(),
   };
   const alerts = { alert: jest.fn().mockResolvedValue(undefined) };
   let pausedUntil = 0;
@@ -224,6 +229,50 @@ describe('EInvoiceIssuerService', () => {
     expect(lastUpdate(repository)).toMatchObject({
       status: EInvoiceDocumentStatus.NEEDS_REVIEW,
       lastErrorCode: 'InvalidXMLContainEmoji',
+    });
+  });
+
+  describe('draft mode (issueMode DRAFT)', () => {
+    it('creates a MISA draft and never calls publishing', async () => {
+      const { issuer, repository, client } = setup({ issueMode: 'DRAFT' });
+      client.insertDrafts.mockResolvedValue({ success: true, errorCode: null, description: null, errors: [], raw: { Success: true } });
+      const result = await issuer.runTick();
+      expect(result.drafted).toBe(1);
+      expect(client.publish).not.toHaveBeenCalled();
+      expect(client.insertDrafts).toHaveBeenCalledTimes(1);
+      const sent = client.insertDrafts.mock.calls[0][1][0];
+      expect(sent).toMatchObject({ RefID: ORDER_ID, InvoiceTemplateID: 'TPL-1', InvSeries: '1C26TAA' });
+      expect(lastUpdate(repository)).toMatchObject({ status: EInvoiceDocumentStatus.DRAFTED });
+    });
+
+    it('defaults to draft when issueMode is not stored', async () => {
+      const { issuer, client } = setup({ issueMode: undefined });
+      client.insertDrafts.mockResolvedValue({ success: true, errorCode: null, description: null, errors: [], raw: {} });
+      await issuer.runTick();
+      expect(client.publish).not.toHaveBeenCalled();
+      expect(client.insertDrafts).toHaveBeenCalled();
+    });
+
+    it('a rejected draft goes to NEEDS_REVIEW with the raw response, no retry loop', async () => {
+      const { issuer, repository, client } = setup({ issueMode: 'DRAFT' });
+      client.insertDrafts.mockResolvedValue({ success: false, errorCode: null, description: null, errors: ['bad field'], raw: { Success: false } });
+      const result = await issuer.runTick();
+      expect(result.review).toBe(1);
+      expect(lastUpdate(repository)).toMatchObject({ status: EInvoiceDocumentStatus.NEEDS_REVIEW, lastErrorCode: 'DRAFT_REJECTED' });
+    });
+
+    it('draftNow drafts one PENDING document and does not publish', async () => {
+      const { issuer, client } = setup({ issueMode: 'DRAFT' });
+      client.insertDrafts.mockResolvedValue({ success: true, errorCode: null, description: null, errors: [], raw: {} });
+      await issuer.draftNow('doc-1');
+      expect(client.insertDrafts).toHaveBeenCalledTimes(1);
+      expect(client.publish).not.toHaveBeenCalled();
+    });
+
+    it('publishNow is refused while in draft mode', async () => {
+      const { issuer, client } = setup({ issueMode: 'DRAFT' });
+      await expect(issuer.publishNow('doc-1')).rejects.toThrow('chế độ chỉ tạo nháp');
+      expect(client.publish).not.toHaveBeenCalled();
     });
   });
 });

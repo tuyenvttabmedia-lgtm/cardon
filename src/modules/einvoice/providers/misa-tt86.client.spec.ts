@@ -12,6 +12,7 @@ describe('MisaTt86Client data parsing (integration-shaped)', () => {
       baseUrl: 'https://developer.misa.vn/apis/itg/meinvoice',
       enabled: true,
       dryRun: true,
+      issueMode: 'DRAFT' as const,
       signType: 2 as const,
       invSeries: '1C26TNT',
       invTemplateNo: '1',

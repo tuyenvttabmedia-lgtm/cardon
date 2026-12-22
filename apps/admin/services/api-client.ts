@@ -2947,6 +2947,11 @@ export const einvoiceAdminApi = {
       method: 'POST',
     });
   },
+  draft(id: string) {
+    return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/draft`, {
+      method: 'POST',
+    });
+  },
   publish(id: string) {
     return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/publish`, {
       method: 'POST',

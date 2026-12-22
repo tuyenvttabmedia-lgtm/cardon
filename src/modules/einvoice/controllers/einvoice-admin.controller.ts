@@ -69,6 +69,7 @@ export class EInvoiceAdminController {
     return {
       enabled: settings.enabled,
       dryRun: settings.dryRun,
+      issueMode: settings.issueMode,
       startFrom: settings.startFrom,
       pause,
       counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])),
@@ -115,6 +116,12 @@ export class EInvoiceAdminController {
   @Permissions(FINANCE_PERMISSIONS.MANAGE)
   requeue(@Param('id', ParseUUIDPipe) id: string) {
     return this.issuer.requeue(id);
+  }
+
+  @Post('documents/:id/draft')
+  @Permissions(FINANCE_PERMISSIONS.MANAGE)
+  draft(@Param('id', ParseUUIDPipe) id: string) {
+    return this.issuer.draftNow(id);
   }
 
   @Post('documents/:id/publish')
