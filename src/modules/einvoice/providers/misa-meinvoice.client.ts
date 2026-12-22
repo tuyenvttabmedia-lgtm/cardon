@@ -148,14 +148,19 @@ export class MisaMeinvoiceClient {
   private token: { value: string; key: string; obtainedAt: number } | null = null;
   private lastLoginFailure: { key: string; at: number; code: string } | null = null;
   private templateIdCache: { key: string; id: string; at: number } | null = null;
+  /** The draft API (`/invoiceweb/*`, meInvoice web app) has its own token endpoint and token. */
+  private webToken: { value: string; key: string; obtainedAt: number } | null = null;
+  private webLoginFailure: { key: string; at: number; code: string } | null = null;
 
   clearToken(): void {
     this.token = null;
+    this.webToken = null;
   }
 
   /** Manual «Kiểm tra kết nối» is a single call — don't let a stale cooldown hide the real result. */
   resetLoginCooldown(): void {
     this.lastLoginFailure = null;
+    this.webLoginFailure = null;
   }
 
   /** Includes secrets so editing ClientSecret/password never reuses a stale token or cooldown. */
@@ -170,29 +175,27 @@ export class MisaMeinvoiceClient {
     ].join('|');
   }
 
-  async getToken(settings: ResolvedEInvoiceSettings, force = false): Promise<string> {
+  /** Token for the draft API (POST /invoiceweb/token). */
+  getWebToken(settings: ResolvedEInvoiceSettings, force = false): Promise<string> {
+    return this.getToken(settings, force, true);
+  }
+
+  async getToken(settings: ResolvedEInvoiceSettings, force = false, web = false): Promise<string> {
     const missing = missingCredentialFields(settings).filter((f) => f !== 'invSeries');
     if (missing.length > 0) {
       throw new MisaApiError('MISSING_CREDENTIALS', `Thiếu cấu hình MISA: ${missing.join(', ')}`);
     }
     const key = this.cacheKey(settings);
-    if (
-      !force &&
-      this.token &&
-      this.token.key === key &&
-      Date.now() - this.token.obtainedAt < TOKEN_TTL_MS
-    ) {
-      return this.token.value;
+    const cached = web ? this.webToken : this.token;
+    if (!force && cached && cached.key === key && Date.now() - cached.obtainedAt < TOKEN_TTL_MS) {
+      return cached.value;
     }
-    if (
-      this.lastLoginFailure &&
-      this.lastLoginFailure.key === key &&
-      Date.now() - this.lastLoginFailure.at < LOGIN_FAILURE_COOLDOWN_MS
-    ) {
-      throw new MisaApiError('LOGIN_FAILED', `Đăng nhập MISA vừa lỗi (${this.lastLoginFailure.code}), chờ 60 giây`);
+    const failure = web ? this.webLoginFailure : this.lastLoginFailure;
+    if (failure && failure.key === key && Date.now() - failure.at < LOGIN_FAILURE_COOLDOWN_MS) {
+      throw new MisaApiError('LOGIN_FAILED', `Đăng nhập MISA vừa lỗi (${failure.code}), chờ 60 giây`);
     }
 
-    const body = await this.send(settings, 'POST', '/invoice/token', {
+    const body = await this.send(settings, 'POST', web ? '/invoiceweb/token' : '/invoice/token', {
       headers: { ClientSecret: settings.clientSecret },
       body: { taxcode: settings.taxCode, username: settings.username, password: settings.password },
     });
@@ -202,7 +205,8 @@ export class MisaMeinvoiceClient {
       const code = str(pickField(body, 'ErrorCode')) ?? 'LOGIN_FAILED';
       const detail =
         str(pickField(body, 'DescriptionErrorCode')) ?? str(pickField(body, 'Errors')) ?? null;
-      this.lastLoginFailure = { key, at: Date.now(), code };
+      if (web) this.webLoginFailure = { key, at: Date.now(), code };
+      else this.lastLoginFailure = { key, at: Date.now(), code };
       throw new MisaApiError(
         'LOGIN_FAILED',
         `Đăng nhập MISA thất bại: ${code}${detail && detail !== code ? ` — ${detail}` : ''}. ` +
@@ -210,8 +214,13 @@ export class MisaMeinvoiceClient {
           'và ứng dụng đã được MISA duyệt sản phẩm meInvoice.',
       );
     }
-    this.lastLoginFailure = null;
-    this.token = { value: token, key, obtainedAt: Date.now() };
+    if (web) {
+      this.webLoginFailure = null;
+      this.webToken = { value: token, key, obtainedAt: Date.now() };
+    } else {
+      this.lastLoginFailure = null;
+      this.token = { value: token, key, obtainedAt: Date.now() };
+    }
     return token;
   }
 
@@ -258,6 +267,7 @@ export class MisaMeinvoiceClient {
     const body = await this.authorized(settings, 'POST', '/invoiceweb/insert', {
       body: invoices,
       headers: { TaxCode: settings.taxCode },
+      web: true,
     });
     return parseDraftResponse(body);
   }
@@ -328,10 +338,10 @@ export class MisaMeinvoiceClient {
     settings: ResolvedEInvoiceSettings,
     method: 'GET' | 'POST',
     path: string,
-    options: { query?: Record<string, string>; body?: unknown; headers?: Record<string, string> } = {},
+    options: { query?: Record<string, string>; body?: unknown; headers?: Record<string, string>; web?: boolean } = {},
   ): Promise<unknown> {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const token = await this.getToken(settings, attempt > 0);
+      const token = await this.getToken(settings, attempt > 0, options.web === true);
       try {
         const body = await this.send(settings, method, path, {
           query: options.query,

@@ -79,6 +79,7 @@ function setup(stored: Record<string, unknown> = {}) {
     resolveDraftTemplateId: jest.fn().mockResolvedValue('TPL-1'),
     insertDrafts: jest.fn(),
     getToken: jest.fn().mockResolvedValue('tok'),
+    getWebToken: jest.fn().mockResolvedValue('webtok'),
   };
   const alerts = { alert: jest.fn().mockResolvedValue(undefined) };
   let pausedUntil = 0;
@@ -275,7 +276,7 @@ describe('EInvoiceIssuerService', () => {
       client.insertDrafts.mockResolvedValue({ success: true, errorCode: null, description: null, errors: [], raw: { Success: true } });
       const result = (await issuer.runDraftTestFlow()) as { ok: boolean; steps: Array<{ step: string; ok: boolean }>; buyerOrderCode: string };
       expect(result.ok).toBe(true);
-      expect(result.steps.map((s) => s.step)).toEqual(['order', 'build', 'token', 'template', 'draft']);
+      expect(result.steps.map((s) => s.step)).toEqual(['order', 'build', 'token', 'template', 'draft_token', 'draft']);
       expect(result.buyerOrderCode).toMatch(/^TEST-MAU-/);
       const sent = client.insertDrafts.mock.calls[0][1][0];
       expect(sent).toMatchObject({ InvoiceTemplateID: 'TPL-1', BuyerOrderCode: result.buyerOrderCode });
