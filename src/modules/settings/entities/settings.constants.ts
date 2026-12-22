@@ -426,10 +426,16 @@ export type StoredPaymentFeeBearerMode = 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_U
 
 export interface StoredPaymentFeeBearer {
   mode?: StoredPaymentFeeBearerMode;
+  /**
+   * Storefront only: show catalog sell − face as a soft «Phí dịch vụ» line.
+   * Display flag — never changes order totals or gateway fee. Default OFF.
+   */
+  showServiceFeeLine?: boolean;
 }
 
 export const DEFAULT_PAYMENT_FEE_BEARER: StoredPaymentFeeBearer = {
   mode: 'MERCHANT_ABSORBED',
+  showServiceFeeLine: false,
 };
 
 export type MvpPaymentGatewayCode = 'MEGAPAY' | 'SEPAY';

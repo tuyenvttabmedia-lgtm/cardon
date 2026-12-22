@@ -535,8 +535,14 @@ export class UpdatePaymentMethodsDto {
 
 /** Retail only — eSIM ignores this flag. Default MERCHANT_ABSORBED. */
 export class UpdatePaymentFeeBearerDto {
+  @IsOptional()
   @IsIn(['MERCHANT_ABSORBED', 'CUSTOMER_GROSS_UP'])
-  mode!: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
+  mode?: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
+
+  /** Storefront «Phí dịch vụ» soft line (display only). */
+  @IsOptional()
+  @IsBoolean()
+  showServiceFeeLine?: boolean;
 }
 
 /** 1 USD = rate VND. The service rejects non-positive and over-precise values. */

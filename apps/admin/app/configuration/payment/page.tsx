@@ -678,6 +678,7 @@ function RetailFeeBearerCard({ onSaved }: { onSaved: () => void }) {
   const [mode, setMode] = useState<'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP'>(
     'MERCHANT_ABSORBED',
   );
+  const [showServiceFeeLine, setShowServiceFeeLine] = useState(false);
   const [source, setSource] = useState<string>('default');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -688,6 +689,7 @@ function RetailFeeBearerCard({ onSaved }: { onSaved: () => void }) {
       .getPaymentFeeBearer()
       .then((data) => {
         setMode(data.mode);
+        setShowServiceFeeLine(data.showServiceFeeLine === true);
         setSource(data.source);
       })
       .catch((err) =>
@@ -700,8 +702,9 @@ function RetailFeeBearerCard({ onSaved }: { onSaved: () => void }) {
     setSaving(true);
     setError(null);
     try {
-      const next = await settingsAdminApi.updatePaymentFeeBearer({ mode });
+      const next = await settingsAdminApi.updatePaymentFeeBearer({ mode, showServiceFeeLine });
       setMode(next.mode);
+      setShowServiceFeeLine(next.showServiceFeeLine === true);
       setSource(next.source);
       onSaved();
     } catch (err) {
@@ -746,6 +749,18 @@ function RetailFeeBearerCard({ onSaved }: { onSaved: () => void }) {
             />
             <span>
               <strong>Khách chịu phí</strong> — tổng charge gross-up theo % + cố định method
+            </span>
+          </label>
+          <label className="mt-3 flex items-start gap-2 border-t border-slate-100 pt-3 text-sm">
+            <input
+              type="checkbox"
+              checked={showServiceFeeLine}
+              onChange={(e) => setShowServiceFeeLine(e.target.checked)}
+            />
+            <span>
+              <strong>Hiện dòng «Phí dịch vụ» ở checkout</strong> — chỉ hiển thị khi giá bán cao hơn
+              mệnh giá (phần chênh). Mặc định tắt; khi tắt, khách thấy dòng «Giá bán». Không đổi
+              tổng tiền hay phí cổng.
             </span>
           </label>
         </div>

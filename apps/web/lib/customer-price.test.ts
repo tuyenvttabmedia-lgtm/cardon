@@ -10,6 +10,7 @@ describe('buildCustomerPriceView service fee (sell > face)', () => {
       percentageFee: 0.77,
       fixedFee: 0,
       feeBearerMode: 'MERCHANT_ABSORBED',
+      showServiceFee: true,
     });
     expect(view.serviceFeeAmount).toBe(500);
     expect(view.discountAmount).toBe(0);
@@ -17,6 +18,18 @@ describe('buildCustomerPriceView service fee (sell > face)', () => {
     expect(view.paymentFeeWaived).toBe(true);
     expect(view.totalPayment).toBe(100_500);
     expect(view.estimatedGatewayFee).toBeGreaterThan(0);
+  });
+
+  it('flag OFF (default) hides service fee but total stays the same', () => {
+    const view = buildCustomerPriceView({
+      faceValue: 100_000,
+      sellPrice: 100_500,
+      feeBearerMode: 'MERCHANT_ABSORBED',
+    });
+    expect(view.serviceFeeAmount).toBe(0);
+    expect(view.sellPrice).toBe(100_500);
+    expect(view.totalPayment).toBe(100_500);
+    expect(view.paymentFeeWaived).toBe(true);
   });
 
   it('discount path has no service fee', () => {

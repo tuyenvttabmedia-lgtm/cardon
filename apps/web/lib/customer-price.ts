@@ -26,12 +26,14 @@ export function buildCustomerPriceView(params: {
   percentageFee?: number;
   fixedFee?: number;
   feeBearerMode?: PaymentFeeBearerMode;
+  /** Admin flag (default OFF): show sell−face as soft «Phí dịch vụ». Display only. */
+  showServiceFee?: boolean;
 }): CustomerPriceView {
   const mode = params.feeBearerMode ?? 'MERCHANT_ABSORBED';
   const face = Math.round(Math.max(0, params.faceValue));
   const sell = Math.round(Math.max(0, params.sellPrice));
   const discountAmount = Math.max(0, face - sell);
-  const serviceFeeAmount = Math.max(0, sell - face);
+  const serviceFeeAmount = params.showServiceFee === true ? Math.max(0, sell - face) : 0;
   const { paymentFee, totalPayment } = calculateCustomerPaid(
     sell,
     params.percentageFee ?? 0,
@@ -58,6 +60,7 @@ export function buildCustomerPriceViewFromVariant(
   quantity: number,
   paymentMethod?: { percentageFee: number; fixedFee: number } | null,
   feeBearerMode: PaymentFeeBearerMode = 'MERCHANT_ABSORBED',
+  showServiceFee = false,
 ): CustomerPriceView {
   const unitFace = parseFloat(variant.faceValue);
   const unitSell = parseFloat(variant.sellPrice);
@@ -67,5 +70,6 @@ export function buildCustomerPriceViewFromVariant(
     percentageFee: paymentMethod?.percentageFee,
     fixedFee: paymentMethod?.fixedFee,
     feeBearerMode,
+    showServiceFee,
   });
 }

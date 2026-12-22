@@ -73,6 +73,7 @@ export default function CheckoutPageClient() {
   const {
     methods: allPaymentMethods,
     feeBearerMode,
+    showServiceFeeLine,
     paymentMethodCode,
     setPaymentMethodCode,
     loading: paymentMethodsLoading,
@@ -239,8 +240,14 @@ export default function CheckoutPageClient() {
     if (!variant) return null;
     // eSIM never uses retail fee-bearer gross-up — keep absorb / quote path.
     const mode = isEsim ? 'MERCHANT_ABSORBED' : feeBearerMode;
-    return buildCustomerPriceViewFromVariant(variant, quantity, selectedMethod, mode);
-  }, [variant, quantity, selectedMethod, feeBearerMode, isEsim]);
+    return buildCustomerPriceViewFromVariant(
+      variant,
+      quantity,
+      selectedMethod,
+      mode,
+      showServiceFeeLine,
+    );
+  }, [variant, quantity, selectedMethod, feeBearerMode, isEsim, showServiceFeeLine]);
 
   async function handleCheckout() {
     if (isEsim) {

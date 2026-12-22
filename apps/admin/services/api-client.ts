@@ -1509,12 +1509,21 @@ export const settingsAdminApi = {
     });
   },
   getPaymentFeeBearer() {
-    return apiRequest<{ mode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP'; source: string }>(
-      '/admin/settings/payment/fee-bearer',
-    );
+    return apiRequest<{
+      mode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
+      showServiceFeeLine: boolean;
+      source: string;
+    }>('/admin/settings/payment/fee-bearer');
   },
-  updatePaymentFeeBearer(body: { mode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP' }) {
-    return apiRequest<{ mode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP'; source: string }>(
+  updatePaymentFeeBearer(body: {
+    mode?: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
+    showServiceFeeLine?: boolean;
+  }) {
+    return apiRequest<{
+      mode: 'MERCHANT_ABSORBED' | 'CUSTOMER_GROSS_UP';
+      showServiceFeeLine: boolean;
+      source: string;
+    }>(
       '/admin/settings/payment/fee-bearer',
       { method: 'PUT', body },
     );
