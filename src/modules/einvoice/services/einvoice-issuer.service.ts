@@ -613,6 +613,11 @@ export class EInvoiceIssuerService {
         steps.push({ step: 'draft', ok: true, detail: `Đã tạo HÓA ĐƠN NHÁP trên MISA (RefID ${refId}, mã ${testCode}). Chưa ký, chưa phát hành.` });
         return { ok: true, steps, refId, buyerOrderCode: testCode, payload, misaResponse: response.raw };
       } catch (error) {
+        if (error instanceof MisaApiError && error.code === 'HTTP_401') {
+          // Authorization problem: report which header combination (if any) MISA accepts.
+          const probe = await this.client.probeDraftInsert(settings, payload).catch((e) => ({ probeError: errorMessage(e) }));
+          return fail('draft', errorMessage(error), { payload, probe });
+        }
         return fail('draft', errorMessage(error), { payload });
       }
     });

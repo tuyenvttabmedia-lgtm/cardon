@@ -80,6 +80,7 @@ function setup(stored: Record<string, unknown> = {}) {
     insertDrafts: jest.fn(),
     getToken: jest.fn().mockResolvedValue('tok'),
     getWebToken: jest.fn().mockResolvedValue('webtok'),
+    probeDraftInsert: jest.fn().mockResolvedValue({ results: [], workingVariant: null }),
   };
   const alerts = { alert: jest.fn().mockResolvedValue(undefined) };
   let pausedUntil = 0;
@@ -293,6 +294,16 @@ describe('EInvoiceIssuerService', () => {
       expect(result.ok).toBe(false);
       expect(result.steps[result.steps.length - 1]).toMatchObject({ step: 'draft', ok: false });
       expect(result.misaResponse).toEqual({ Success: false });
+    });
+
+    it('test flow: a 401 on insert attaches the auth probe result', async () => {
+      const { issuer, client } = setup({ issueMode: 'DRAFT' });
+      client.insertDrafts.mockRejectedValue(new MisaApiError('HTTP_401', 'UnAuthorize'));
+      client.probeDraftInsert.mockResolvedValue({ results: [{ variant: 'x', status: 401, body: '' }], workingVariant: null });
+      const result = (await issuer.runDraftTestFlow()) as { ok: boolean; probe: { results: unknown[] } };
+      expect(result.ok).toBe(false);
+      expect(client.probeDraftInsert).toHaveBeenCalledTimes(1);
+      expect(result.probe.results).toHaveLength(1);
     });
 
     it('publishNow is refused while in draft mode', async () => {

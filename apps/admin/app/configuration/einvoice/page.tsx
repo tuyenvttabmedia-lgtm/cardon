@@ -322,7 +322,7 @@ export default function EInvoiceSettingsPage() {
                 {flowResult.ok ? 'Thành công: đã có hóa đơn nháp trên MISA.' : 'Chưa thành công — gửi nội dung bên dưới để xử lý.'}
               </p>
               <pre className="max-h-80 overflow-auto rounded-lg bg-slate-50 p-3 text-xs text-slate-800">
-                {JSON.stringify({ misaResponse: flowResult.misaResponse, payload: flowResult.payload }, null, 2)}
+                {JSON.stringify({ misaResponse: flowResult.misaResponse, probe: flowResult.probe, payload: flowResult.payload }, null, 2)}
               </pre>
             </div>
           )}
