@@ -143,6 +143,51 @@ export function parseStatusResponse(body: unknown): MisaStatusItem[] {
   }));
 }
 
+/**
+ * `/invoiceweb/token` returns the token as a string. Depending on the response it may arrive wrapped:
+ * a JSON-encoded string (extra quotes), a JSON object string, or already prefixed with "Bearer ".
+ * Returns the bare token, or null when nothing usable was found.
+ */
+export function normalizeWebToken(data: unknown): string | null {
+  let value: unknown = data;
+  for (let i = 0; i < 3 && typeof value === 'string'; i++) {
+    const s = value.trim();
+    if (s.startsWith('{') || (s.startsWith('"') && s.endsWith('"'))) {
+      try {
+        value = JSON.parse(s);
+        continue;
+      } catch {
+        break;
+      }
+    }
+    break;
+  }
+  if (value && typeof value === 'object') {
+    value = pickField(value, 'Token') ?? pickField(value, 'AccessToken') ?? pickField(value, 'access_token') ?? null;
+  }
+  if (typeof value !== 'string') return null;
+  const token = value.trim().replace(/^Bearer\s+/i, '').trim();
+  return token || null;
+}
+
+/** Token facts safe to show in admin diagnostics: never the token itself. */
+export function describeWebToken(raw: unknown, token: string | null): string {
+  const parts = token ? token.split('.') : [];
+  const jwt = parts.length === 3 && parts.every((p) => /^[A-Za-z0-9_-]+$/.test(p));
+  const rawText = typeof raw === 'string' ? raw.trim() : '';
+  return [
+    `kiểu=${describeShape(raw)}`,
+    rawText.startsWith('"') ? 'có dấu nháy bao ngoài' : null,
+    rawText.startsWith('{') ? 'là chuỗi JSON object' : null,
+    /^Bearer\s/i.test(rawText) ? 'có sẵn tiền tố Bearer' : null,
+    /\s/.test(rawText) ? 'có khoảng trắng/xuống dòng' : null,
+    token ? `token sau chuẩn hóa dài ${token.length}` : 'không tách được token',
+    jwt ? 'dạng JWT' : token ? 'không phải JWT' : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
 /** Shape of an unknown MISA payload for diagnostics: keys, types and lengths only — no values. */
 export function describeShape(value: unknown): string {
   if (typeof value === 'string') return `string(len ${value.length})`;
@@ -214,11 +259,15 @@ export class MisaMeinvoiceClient {
       body: { taxcode: settings.taxCode, username: settings.username, password: settings.password },
     });
     const data = pickField(body, 'Data');
-    const token =
-      typeof data === 'string'
+    const token = web
+      ? normalizeWebToken(data)
+      : typeof data === 'string'
         ? data.trim()
         : str(pickField(data, 'Token') ?? pickField(data, 'AccessToken') ?? pickField(data, 'access_token'));
-    if (web) this.webTokenShape = describeShape(data);
+    if (web) {
+      this.webTokenShape = describeWebToken(data, token);
+      this.logger.log(`MISA invoiceweb token: ${this.webTokenShape}`);
+    }
     if (pickField(body, 'Success') !== true || !token) {
       const code = str(pickField(body, 'ErrorCode')) ?? 'LOGIN_FAILED';
       const detail =
@@ -340,7 +389,7 @@ export class MisaMeinvoiceClient {
         results.push({ variant: v.name, status: 'ERROR', body: error instanceof Error ? error.message : String(error) });
       }
     }
-    return { webTokenClaims: MisaMeinvoiceClient.describeJwt(webToken), results, workingVariant };
+    return { webToken: this.webTokenShape, webTokenClaims: MisaMeinvoiceClient.describeJwt(webToken), results, workingVariant };
   }
 
   async getCertificates(settings: ResolvedEInvoiceSettings): Promise<Json[]> {
