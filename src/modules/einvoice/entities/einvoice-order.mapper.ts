@@ -133,3 +133,14 @@ export function mapOrderToInvoiceInput(
     items,
   };
 }
+
+/** Số tiền hóa đơn phải khớp: ưu tiên số khách thực trả, không có thì lấy giá bán. */
+export function expectedInvoiceAmount(row: Pick<EInvoiceOrderRow, 'customerPaid' | 'sellAmount'>): number {
+  const paid = Math.round(Number(row.customerPaid) || 0);
+  if (paid > 0) return paid;
+  return Math.round(Number(row.sellAmount) || 0);
+}
+
+export function invoiceAmountDiffers(invoiceAmount: number, expected: number): boolean {
+  return Math.abs(Math.round(invoiceAmount) - Math.round(expected)) >= 1;
+}

@@ -75,6 +75,32 @@ export function eligibleOrderWhere(startFrom: Date): Prisma.OrderWhereInput {
   };
 }
 
+const FINISHED_INVOICE_STATUSES: EInvoiceDocumentStatus[] = [
+  EInvoiceDocumentStatus.ISSUED,
+  EInvoiceDocumentStatus.DRAFTED,
+];
+
+/** Paid + delivered retail orders whose invoice is missing or not yet drafted/issued. */
+export function gapOrderWhere(since: Date): Prisma.OrderWhereInput {
+  return {
+    AND: [
+      ACTIVE_ORDER_WHERE,
+      EXCLUDE_ADMIN_TEST_ORDERS,
+      {
+        channel: OrderChannel.B2C,
+        agentId: null,
+        paymentStatus: OrderPaymentStatus.PAID,
+        fulfillmentStatus: FulfillmentStatus.COMPLETED,
+        createdAt: { gte: since },
+        OR: [
+          { einvoiceDocument: { is: null } },
+          { einvoiceDocument: { status: { notIn: FINISHED_INVOICE_STATUSES } } },
+        ],
+      },
+    ],
+  };
+}
+
 export interface EInvoiceListQuery {
   status?: EInvoiceDocumentStatus;
   q?: string;
@@ -101,6 +127,30 @@ export class EInvoiceRepository {
 
   findOrderIdByCode(orderCode: string) {
     return this.prisma.order.findUnique({ where: { orderCode }, select: { id: true } });
+  }
+
+  findOrderCode(orderId: string) {
+    return this.prisma.order.findUnique({ where: { id: orderId }, select: { orderCode: true } });
+  }
+
+  findGapOrders(since: Date, limit: number) {
+    return this.prisma.order.findMany({
+      where: gapOrderWhere(since),
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        orderCode: true,
+        createdAt: true,
+        sellAmount: true,
+        customerPaid: true,
+        einvoiceDocument: { select: { status: true, lastErrorCode: true } },
+      },
+    });
+  }
+
+  countGapOrders(since: Date) {
+    return this.prisma.order.count({ where: gapOrderWhere(since) });
   }
 
   findOrderScope(orderId: string) {

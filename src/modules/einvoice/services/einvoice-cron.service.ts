@@ -45,6 +45,7 @@ export class EInvoiceCronService implements OnModuleInit, OnModuleDestroy {
           `einvoice state=${result.state} created=${result.created} issued=${result.issued} retried=${result.retried} review=${result.review}`,
         );
       }
+      await this.issuer.maybeAlertGaps();
     } catch (error) {
       this.logger.warn(`E-invoice tick failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {

@@ -283,6 +283,7 @@ describe('misa error classifier', () => {
   it('maps codes to actions', () => {
     expect(classifyMisaError('InvoiceNumberNotCotinuous')).toBe('RETRY');
     expect(classifyMisaError('DuplicateInvoiceRefID')).toBe('DUPLICATE');
+    expect(classifyMisaError('InvoiceDuplicated')).toBe('DUPLICATE');
     expect(classifyMisaError('TokenExpiredCode')).toBe('AUTH');
     expect(classifyMisaError('LicenseInfo_OutOfInvoice')).toBe('BLOCKING');
     expect(classifyMisaError('TaxReductionDateInValid')).toBe('BLOCKING');

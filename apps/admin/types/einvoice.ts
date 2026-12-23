@@ -94,6 +94,22 @@ export type EInvoicePreview =
   | { ok: true; invoice: Record<string, unknown>; totals: { amountWithoutVat: number; vatAmount: number; amount: number } }
   | { ok: false; code: string; message: string };
 
+export interface EInvoiceGap {
+  orderId: string;
+  orderCode: string;
+  createdAt: string;
+  sellAmount: string;
+  customerPaid: string | null;
+  invoiceStatus: EInvoiceStatus | null;
+  lastErrorCode: string | null;
+}
+
+export interface EInvoiceGapList {
+  since: string;
+  total: number;
+  items: EInvoiceGap[];
+}
+
 export interface DraftFlowResult {
   ok: boolean;
   steps: Array<{ step: string; ok: boolean; detail: string }>;

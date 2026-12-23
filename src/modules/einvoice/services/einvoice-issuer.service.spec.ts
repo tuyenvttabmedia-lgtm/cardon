@@ -59,6 +59,7 @@ function setup(stored: Record<string, unknown> = {}) {
       taxCode: '0101',
       username: 'api@cardon.vn',
       invSeries: '1C26TAA',
+      invTemplateNo: '1',
       ...stored,
     },
     () => 'secret',
@@ -70,7 +71,21 @@ function setup(stored: Record<string, unknown> = {}) {
     releaseStalePublishing: jest.fn().mockResolvedValue({ count: 0 }),
     claimPending: jest.fn().mockResolvedValueOnce([doc()]).mockResolvedValue([]),
     update: jest.fn().mockResolvedValue({}),
-    findById: jest.fn().mockResolvedValue(doc({ status: EInvoiceDocumentStatus.PENDING })),
+    findById: jest.fn().mockResolvedValue(doc({ status: EInvoiceDocumentStatus.PENDING, order: { orderCode: 'CO100' } })),
+    requeue: jest.fn().mockResolvedValue({ count: 0 }),
+    findByOrderId: jest.fn().mockResolvedValue(null),
+    findOrderIdByCode: jest.fn().mockResolvedValue({ id: ORDER_ID }),
+    findOrderCode: jest.fn().mockResolvedValue({ orderCode: 'CO100' }),
+    findGapOrders: jest.fn().mockResolvedValue([]),
+    countGapOrders: jest.fn().mockResolvedValue(0),
+    findOrderScope: jest.fn().mockResolvedValue({
+      channel: 'B2C',
+      agentId: null,
+      paymentStatus: 'PAID',
+      fulfillmentStatus: 'COMPLETED',
+      invoiceRequired: false,
+      deletedAt: null,
+    }),
     claimOne: jest.fn().mockResolvedValue(doc()),
   };
   const client = {
@@ -93,6 +108,8 @@ function setup(stored: Record<string, unknown> = {}) {
     clearPause: jest.fn(async () => {
       pausedUntil = 0;
     }),
+    getReconcileStamp: jest.fn().mockResolvedValue(null),
+    setReconcileStamp: jest.fn().mockResolvedValue(undefined),
   };
   const issuer = new EInvoiceIssuerService(
     repository as never,
@@ -104,7 +121,7 @@ function setup(stored: Record<string, unknown> = {}) {
     fn();
     return 0 as never;
   }) as never);
-  return { issuer, repository, client, alerts };
+  return { issuer, repository, client, alerts, settingsService };
 }
 
 function lastUpdate(repository: { update: jest.Mock }) {
@@ -219,7 +236,7 @@ describe('EInvoiceIssuerService', () => {
   });
 
   it('data errors go to NEEDS_REVIEW', async () => {
-    const { issuer, repository, client } = setup();
+    const { issuer, repository, client, alerts } = setup();
     client.publish.mockResolvedValue({
       success: false,
       errorCode: null,
@@ -233,6 +250,48 @@ describe('EInvoiceIssuerService', () => {
       status: EInvoiceDocumentStatus.NEEDS_REVIEW,
       lastErrorCode: 'InvalidXMLContainEmoji',
     });
+    expect(alerts.alert).toHaveBeenCalledWith(
+      'NEEDS_REVIEW:CO100',
+      expect.stringContaining('cần xem'),
+    );
+  });
+
+  it('does not send an invoice whose total differs from the order amount', async () => {
+    const { issuer, repository, client } = setup({ dryRun: true });
+    repository.findEligibleOrders.mockResolvedValue([
+      orderRow({
+        sellAmount: new Prisma.Decimal(99000),
+        customerPaid: new Prisma.Decimal(99000),
+        orderItems: [
+          {
+            quantity: 1,
+            unitPrice: new Prisma.Decimal(50000),
+            variant: {
+              sku: 'VT100',
+              name: 'Viettel 100K',
+              type: 'CARD',
+              faceValue: new Prisma.Decimal(100000),
+              product: { slug: 'viettel-card', name: 'Viettel', homeService: 'PHONE_CARD' },
+            },
+            esimQuote: null,
+          },
+        ],
+      }),
+    ]);
+    await issuer.runTick();
+    expect(repository.createDocument.mock.calls[0][0]).toMatchObject({
+      status: EInvoiceDocumentStatus.NEEDS_REVIEW,
+      lastErrorCode: 'AMOUNT_MISMATCH',
+    });
+    expect(client.publish).not.toHaveBeenCalled();
+  });
+
+  it('publish tick stops when InvTemplateNo is empty', async () => {
+    const { issuer, client, alerts } = setup({ invTemplateNo: '' });
+    const result = await issuer.runTick();
+    expect(result.state).toBe('missing_credentials');
+    expect(client.publish).not.toHaveBeenCalled();
+    expect(alerts.alert).toHaveBeenCalledWith('MISSING_CREDENTIALS', expect.stringContaining('invTemplateNo'));
   });
 
   describe('draft mode (issueMode DRAFT)', () => {
@@ -311,5 +370,52 @@ describe('EInvoiceIssuerService', () => {
       await expect(issuer.publishNow('doc-1')).rejects.toThrow('chế độ chỉ tạo nháp');
       expect(client.publish).not.toHaveBeenCalled();
     });
+  });
+
+  it('refuses to enqueue an order that already has an issued invoice', async () => {
+    const { issuer, repository } = setup();
+    repository.findByOrderId.mockResolvedValue(doc({ status: EInvoiceDocumentStatus.ISSUED, invNo: '0000008' }));
+    await expect(issuer.enqueueOrder('CO100')).rejects.toThrow('Không xuất lại');
+    expect(repository.createDocument).not.toHaveBeenCalled();
+  });
+
+  it('test flow refuses a real order code', async () => {
+    const { issuer, client } = setup({ issueMode: 'DRAFT' });
+    const result = (await issuer.runDraftTestFlow('CO100')) as { ok: boolean; steps: Array<{ step: string; detail: string }> };
+    expect(result.ok).toBe(false);
+    expect(result.steps[0].detail).toContain('chỉ dùng đơn mẫu');
+    expect(client.insertDrafts).not.toHaveBeenCalled();
+  });
+
+  it('end-of-day digest alerts when paid orders still lack a finished invoice', async () => {
+    const { issuer, repository, alerts, settingsService } = setup();
+    repository.countGapOrders.mockResolvedValue(2);
+    repository.findGapOrders.mockResolvedValue([
+      { id: ORDER_ID, orderCode: 'CO100', createdAt: new Date(), sellAmount: new Prisma.Decimal(99000), customerPaid: new Prisma.Decimal(99000), einvoiceDocument: null },
+    ]);
+    await issuer.maybeAlertGaps(new Date('2026-12-23T14:00:00Z')); // 21:00 VN
+    expect(settingsService.setReconcileStamp).toHaveBeenCalledWith('2026-12-23');
+    expect(alerts.alert).toHaveBeenCalledWith('GAP_DIGEST:2026-12-23', expect.stringContaining('CO100'));
+  });
+
+  it('refuses to draft or publish a document that is already issued', async () => {
+    const { issuer, repository, client } = setup({ issueMode: 'PUBLISH' });
+    repository.findById.mockResolvedValue(
+      doc({ status: EInvoiceDocumentStatus.ISSUED, invNo: '0000008', order: { orderCode: 'CO100' } }),
+    );
+    await expect(issuer.draftNow('doc-1')).rejects.toThrow('Không xuất lại');
+    await expect(issuer.publishNow('doc-1')).rejects.toThrow('Không xuất lại');
+    expect(client.insertDrafts).not.toHaveBeenCalled();
+    expect(client.publish).not.toHaveBeenCalled();
+    expect(repository.claimOne).not.toHaveBeenCalled();
+  });
+
+  it('refuses to requeue an issued invoice', async () => {
+    const { issuer, repository } = setup();
+    repository.findById.mockResolvedValue(
+      doc({ status: EInvoiceDocumentStatus.ISSUED, invNo: '0000008', order: { orderCode: 'CO100' } }),
+    );
+    await expect(issuer.requeue('doc-1')).rejects.toThrow('Không xuất lại');
+    expect(repository.requeue).not.toHaveBeenCalled();
   });
 });
