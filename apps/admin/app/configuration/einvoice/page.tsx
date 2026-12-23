@@ -30,7 +30,6 @@ export default function EInvoiceSettingsPage() {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
-  const [flowCode, setFlowCode] = useState('');
   const [flowResult, setFlowResult] = useState<DraftFlowResult | null>(null);
 
   useEffect(() => {
@@ -52,6 +51,10 @@ export default function EInvoiceSettingsPage() {
 
   async function save() {
     if (!form) return;
+    if (form.issueMode === 'PUBLISH' && !form.invTemplateNo.trim()) {
+      setError('Phát hành thật cần mẫu số InvTemplateNo (thường là 1). Giữ chế độ chỉ tạo nháp.');
+      return;
+    }
     if (form.issueMode === 'PUBLISH' && !window.confirm('Chế độ PHÁT HÀNH LUÔN: hóa đơn gửi sang MISA sẽ được ký và phát hành (có giá trị pháp lý). Tiếp tục lưu?')) {
       return;
     }
@@ -96,7 +99,7 @@ export default function EInvoiceSettingsPage() {
     setError(null);
     setFlowResult(null);
     try {
-      setFlowResult(await einvoiceAdminApi.testDraftFlow(flowCode.trim() || undefined));
+      setFlowResult(await einvoiceAdminApi.testDraftFlow());
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -185,7 +188,7 @@ export default function EInvoiceSettingsPage() {
             </Select>
             <p className="mt-1 text-xs text-slate-500">
               Chế độ nháp không bao giờ gọi API phát hành. Ở chế độ này nút «Phát hành ngay» bị khóa. Hóa đơn nháp xem
-              tại MISA → Hóa đơn máy tính tiền.
+              tại MISA → Hóa đơn máy tính tiền. Giữ chế độ nháp cho đến khi kế toán xác nhận 1 hóa đơn thật.
             </p>
           </div>
           <label className="flex items-center gap-2 text-sm">
@@ -251,8 +254,18 @@ export default function EInvoiceSettingsPage() {
               <p className="mt-1 text-xs text-slate-500">Lấy từ “Kiểm tra kết nối” bên dưới. MISA tự đổi năm theo ngày hóa đơn.</p>
             </div>
             <div>
-              <Label>Mẫu số (InvTemplateNo, nếu MISA yêu cầu)</Label>
-              <Input className="mt-1 font-mono text-sm" value={form.invTemplateNo} onChange={(e) => patch('invTemplateNo', e.target.value)} />
+              <Label>Mẫu số (InvTemplateNo)</Label>
+              <Input
+                className="mt-1 font-mono text-sm"
+                value={form.invTemplateNo}
+                onChange={(e) => patch('invTemplateNo', e.target.value)}
+                placeholder="1"
+              />
+              {!form.invTemplateNo.trim() && (
+                <p className="mt-1 text-xs text-amber-700">
+                  Ký hiệu máy tính tiền thường dùng mẫu số 1. Cần điền trước khi chuyển sang phát hành thật.
+                </p>
+              )}
             </div>
             <div>
               <Label>Kiểu ký số</Label>
@@ -291,20 +304,13 @@ export default function EInvoiceSettingsPage() {
           <h2 className="text-base font-semibold text-slate-900">Chạy thử luồng: khách thanh toán → hóa đơn NHÁP trên MISA</h2>
           <p className="text-sm text-slate-600">
             Giả lập đơn đã thanh toán + giao xong, dựng hóa đơn đúng như khi chạy thật, đăng nhập MISA rồi chỉ{' '}
-            <b>tạo bản nháp</b> (chưa ký, chưa phát hành). Không tạo đơn thật, không lưu gì vào hệ thống, không phụ thuộc
-            các ô Bật/Chạy thử ở trên. Hãy bấm <b>Lưu</b> trước để dùng cấu hình mới nhất. Bản nháp có mã{' '}
-            <code>TEST-…</code> — xem tại MISA → Hóa đơn máy tính tiền và xóa tay sau khi kiểm tra.
+            <b>tạo bản nháp</b> (chưa ký, chưa phát hành). Chỉ dùng <b>đơn mẫu</b>, không lấy dữ liệu đơn thật — tránh
+            tạo hóa đơn trùng khi sau này xuất đơn đó. Không lưu gì vào hệ thống, không phụ thuộc các ô Bật/Chạy thử ở
+            trên. Hãy bấm <b>Lưu</b> trước để dùng cấu hình mới nhất. Bản nháp có mã <code>TEST-…</code> — xem tại MISA
+            → Hóa đơn máy tính tiền và xóa tay sau khi kiểm tra. Muốn xem dữ liệu đơn thật thì dùng «Xem trước» ở trang
+            hóa đơn.
           </p>
           <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-64">
-              <Label>Mã đơn thật để lấy dữ liệu (không bắt buộc)</Label>
-              <Input
-                className="mt-1 font-mono text-sm"
-                placeholder="Bỏ trống = dùng đơn mẫu"
-                value={flowCode}
-                onChange={(e) => setFlowCode(e.target.value)}
-              />
-            </div>
             <Button type="button" disabled={busy} onClick={() => void runDraftFlow()}>
               Chạy thử luồng tạo hóa đơn nháp
             </Button>

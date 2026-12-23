@@ -182,6 +182,13 @@ export function missingCredentialFields(settings: ResolvedEInvoiceSettings): str
   return missing;
 }
 
+/** Phát hành thật bắt buộc mẫu số; chế độ nháp vẫn chạy được khi để trống. */
+export function missingPublishFields(settings: ResolvedEInvoiceSettings): string[] {
+  const missing = missingCredentialFields(settings);
+  if (settings.issueMode === 'PUBLISH' && !settings.invTemplateNo) missing.push('invTemplateNo');
+  return missing;
+}
+
 /** VAT rate for a line on a given invoice date (yyyy-MM-dd). String compare is safe for ISO dates. */
 export function vatRatePctFor(config: EInvoiceLineConfig, invDate: string): number {
   if (config.vatRateUntil && invDate > config.vatRateUntil) {

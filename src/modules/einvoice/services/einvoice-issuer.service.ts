@@ -8,8 +8,17 @@ import {
   OrderPaymentStatus,
   Prisma,
 } from '@prisma/client';
-import { ResolvedEInvoiceSettings, missingCredentialFields } from '../entities/einvoice-settings';
-import { mapOrderToInvoiceInput, resolveInvoiceDate } from '../entities/einvoice-order.mapper';
+import {
+  ResolvedEInvoiceSettings,
+  missingCredentialFields,
+  missingPublishFields,
+} from '../entities/einvoice-settings';
+import {
+  expectedInvoiceAmount,
+  invoiceAmountDiffers,
+  mapOrderToInvoiceInput,
+  resolveInvoiceDate,
+} from '../entities/einvoice-order.mapper';
 import {
   EINVOICE_MAX_ATTEMPTS,
   blockingHint,
@@ -37,6 +46,9 @@ const MAX_BATCHES_PER_TICK = 10;
 const BATCH_GAP_MS = 3_000;
 const STALE_PUBLISHING_MS = 5 * 60 * 1000;
 const BLOCKING_PAUSE_MS = 30 * 60 * 1000;
+const GAP_LIST_LIMIT = 100;
+const GAP_DIGEST_HOUR_VN = 20;
+const GAP_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface EInvoiceTickResult {
   state: 'disabled' | 'no_start' | 'paused' | 'missing_credentials' | 'dry_run' | 'ran';
@@ -57,6 +69,22 @@ interface DocCounts {
 
 function newCounts(): DocCounts {
   return { issued: 0, drafted: 0, retried: 0, review: 0 };
+}
+
+const LOCKED_STATUSES = new Set<EInvoiceDocumentStatus>([
+  EInvoiceDocumentStatus.ISSUED,
+  EInvoiceDocumentStatus.DRAFTED,
+]);
+
+function alreadyIssuedMessage(orderCode: string, doc: { status: string; invNo: string | null }): string {
+  const number = doc.invNo ? `, số ${doc.invNo}` : '';
+  if (LOCKED_STATUSES.has(doc.status as EInvoiceDocumentStatus)) {
+    return `Đơn ${orderCode} đã có hóa đơn (${doc.status}${number}). Không xuất lại.`;
+  }
+  if (doc.status === EInvoiceDocumentStatus.PENDING || doc.status === EInvoiceDocumentStatus.PUBLISHING) {
+    return `Đơn ${orderCode} đang có hóa đơn (${doc.status}). Không tạo thêm.`;
+  }
+  return `Đơn ${orderCode} đã có bản ghi hóa đơn (${doc.status}${number}). Không xuất lại — dùng Thử lại nếu cần.`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -112,8 +140,12 @@ export class EInvoiceIssuerService {
     result.created = await this.scan(settings);
     if (settings.dryRun) return { ...result, state: 'dry_run' };
     if (await this.isPaused()) return { ...result, state: 'paused' };
-    if (missingCredentialFields(settings).length > 0) {
-      await this.alerts.alert('MISSING_CREDENTIALS', 'Đã bật xuất hóa đơn nhưng thiếu cấu hình kết nối MISA.');
+    const missing = settings.issueMode === 'PUBLISH' ? missingPublishFields(settings) : missingCredentialFields(settings);
+    if (missing.length > 0) {
+      await this.alerts.alert(
+        'MISSING_CREDENTIALS',
+        `Đã bật xuất hóa đơn nhưng thiếu cấu hình: ${missing.join(', ')}.`,
+      );
       return { ...result, state: 'missing_credentials' };
     }
 
@@ -155,6 +187,22 @@ export class EInvoiceIssuerService {
     try {
       const invDate = resolveInvoiceDate(order);
       const built = buildMisaInvoice(mapOrderToInvoiceInput(order, settings), settings, invDate);
+      const mismatch = this.amountMismatchMessage(order, built.totals.amount);
+      if (mismatch) {
+        const doc = await this.repository.createDocument({
+          orderId: order.id,
+          refId: order.id,
+          status: EInvoiceDocumentStatus.NEEDS_REVIEW,
+          invSeries: settings.invSeries || null,
+          invTemplateNo: settings.invTemplateNo || null,
+          payload: built.invoice as unknown as Prisma.InputJsonValue,
+          lastErrorCode: 'AMOUNT_MISMATCH',
+          lastErrorMessage: mismatch,
+          ...this.totalsData(built),
+        });
+        if (doc) await this.alertReview(order.orderCode, 'AMOUNT_MISMATCH', mismatch);
+        return doc;
+      }
       return await this.repository.createDocument({
         orderId: order.id,
         refId: order.id,
@@ -207,6 +255,12 @@ export class EInvoiceIssuerService {
       try {
         const invDate = resolveInvoiceDate(order);
         const built = buildMisaInvoice(mapOrderToInvoiceInput(order, settings), settings, invDate);
+        const mismatch = this.amountMismatchMessage(order, built.totals.amount);
+        if (mismatch) {
+          await this.markReview(doc, 'AMOUNT_MISMATCH', mismatch);
+          counts.review++;
+          continue;
+        }
         await this.repository.update(doc.id, {
           payload: built.invoice as unknown as Prisma.InputJsonValue,
           invSeries: settings.invSeries,
@@ -453,6 +507,19 @@ export class EInvoiceIssuerService {
     });
   }
 
+  private amountMismatchMessage(order: EInvoiceOrderRow, invoiceAmount: number): string | null {
+    const expected = expectedInvoiceAmount(order);
+    if (!invoiceAmountDiffers(invoiceAmount, expected)) return null;
+    return `Tổng hóa đơn ${Math.round(invoiceAmount).toLocaleString('vi-VN')}đ lệch số tiền đơn ${expected.toLocaleString('vi-VN')}đ`;
+  }
+
+  private async alertReview(orderCode: string, code: string, message: string) {
+    await this.alerts.alert(
+      `NEEDS_REVIEW:${orderCode}`,
+      `Hóa đơn ${orderCode} cần xem: ${code} — ${message}`,
+    );
+  }
+
   private async markReview(doc: EInvoiceDocument, code: string, message: string, raw?: unknown) {
     await this.repository.update(doc.id, {
       status: EInvoiceDocumentStatus.NEEDS_REVIEW,
@@ -461,6 +528,8 @@ export class EInvoiceIssuerService {
       lastErrorMessage: message.slice(0, 1000),
       ...(raw !== undefined ? { lastResponse: raw as Prisma.InputJsonValue } : {}),
     });
+    const order = await this.repository.findOrderCode(doc.orderId);
+    await this.alertReview(order?.orderCode ?? doc.orderId, code, message);
   }
 
   private async pause(code: string, message: string) {
@@ -472,6 +541,54 @@ export class EInvoiceIssuerService {
   }
 
   // ---- Admin actions ----
+
+  gapSince(settings: ResolvedEInvoiceSettings, now: Date = new Date()): Date {
+    if (settings.startFrom) return new Date(settings.startFrom);
+    return new Date(now.getTime() - GAP_LOOKBACK_MS);
+  }
+
+  async listGaps() {
+    const settings = await this.settingsService.resolve();
+    const since = this.gapSince(settings);
+    const [total, items] = await Promise.all([
+      this.repository.countGapOrders(since),
+      this.repository.findGapOrders(since, GAP_LIST_LIMIT),
+    ]);
+    return {
+      since: since.toISOString(),
+      total,
+      items: items.map((row) => ({
+        orderId: row.id,
+        orderCode: row.orderCode,
+        createdAt: row.createdAt.toISOString(),
+        sellAmount: row.sellAmount.toString(),
+        customerPaid: row.customerPaid.toString(),
+        invoiceStatus: row.einvoiceDocument?.status ?? null,
+        lastErrorCode: row.einvoiceDocument?.lastErrorCode ?? null,
+      })),
+    };
+  }
+
+  /** After 20:00 Vietnam time, alert once per day when auto-issue is on and gaps remain. */
+  async maybeAlertGaps(now: Date = new Date()): Promise<void> {
+    const settings = await this.settingsService.resolve();
+    if (!settings.enabled) return;
+    const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+    if (vn.getUTCHours() < GAP_DIGEST_HOUR_VN) return;
+    const date = vn.toISOString().slice(0, 10);
+    if ((await this.settingsService.getReconcileStamp()) === date) return;
+    const gaps = await this.listGaps();
+    await this.settingsService.setReconcileStamp(date);
+    if (gaps.total === 0) return;
+    const sample = gaps.items
+      .slice(0, 8)
+      .map((row) => row.orderCode)
+      .join(', ');
+    await this.alerts.alert(
+      `GAP_DIGEST:${date}`,
+      `Đối soát cuối ngày ${date}: ${gaps.total} đơn đã thanh toán + đã giao chưa có hóa đơn nháp/phát hành.\n${sample}`,
+    );
+  }
 
   async previewForOrderCode(orderCode: string) {
     const settings = await this.settingsService.resolve();
@@ -485,6 +602,8 @@ export class EInvoiceIssuerService {
         settings,
         resolveInvoiceDate(order),
       );
+      const mismatch = this.amountMismatchMessage(order, built.totals.amount);
+      if (mismatch) return { ok: false as const, code: 'AMOUNT_MISMATCH', message: mismatch };
       return { ok: true as const, invoice: built.invoice, totals: built.totals };
     } catch (error) {
       if (error instanceof EInvoiceSkipError) {
@@ -499,7 +618,9 @@ export class EInvoiceIssuerService {
     const found = await this.repository.findOrderIdByCode(orderCode.trim());
     if (!found) throw new NotFoundException('Không tìm thấy đơn hàng');
     const existing = await this.repository.findByOrderId(found.id);
-    if (existing) return existing;
+    if (existing) {
+      throw new BadRequestException(alreadyIssuedMessage(orderCode.trim(), existing));
+    }
     const order = await this.repository.findOrderForInvoice(found.id);
     const meta = await this.repository.findOrderScope(found.id);
     if (!order || !meta) throw new NotFoundException('Không tìm thấy đơn hàng');
@@ -514,10 +635,22 @@ export class EInvoiceIssuerService {
     }
     const settings = await this.settingsService.resolve();
     const doc = await this.createDocumentForOrder(order, settings, false);
-    return doc ?? this.repository.findByOrderId(found.id);
+    if (doc) return doc;
+    const raced = await this.repository.findByOrderId(found.id);
+    if (raced) throw new BadRequestException(alreadyIssuedMessage(order.orderCode, raced));
+    throw new BadRequestException('Không tạo được hóa đơn cho đơn này');
   }
 
   async requeue(id: string) {
+    const current = await this.repository.findById(id);
+    if (!current) throw new NotFoundException('Không tìm thấy hóa đơn');
+    if (
+      LOCKED_STATUSES.has(current.status) ||
+      current.status === EInvoiceDocumentStatus.PENDING ||
+      current.status === EInvoiceDocumentStatus.PUBLISHING
+    ) {
+      throw new BadRequestException(alreadyIssuedMessage(current.order.orderCode, current));
+    }
     const result = await this.repository.requeue(id);
     if (result.count === 0) {
       throw new BadRequestException('Chỉ thử lại được hóa đơn đang Cần xem / Bỏ qua / Chạy thử');
@@ -529,7 +662,8 @@ export class EInvoiceIssuerService {
    * One-click rehearsal of the whole chain: «customer paid» → build invoice → MISA login → template → DRAFT.
    * Nothing is stored (no order, no einvoice_documents row) and nothing is published. The draft carries a
    * random RefID and BuyerOrderCode `TEST-…`, so the accountant can delete it in MISA.
-   * With `orderCode` the invoice lines come from that real order; otherwise a sample paid order is used.
+   * Always uses a sample paid order. A real order code is refused so a TEST draft cannot later
+   * collide with the real invoice of that sale (different RefID).
    */
   runDraftTestFlow(orderCode?: string) {
     return this.exclusive(async () => {
@@ -541,36 +675,24 @@ export class EInvoiceIssuerService {
       const settings = await this.settingsService.resolve();
       const missing = missingCredentialFields(settings);
       if (missing.length > 0) return fail('config', `Thiếu cấu hình MISA: ${missing.join(', ')}`);
-
-      // 1. A paid + delivered order (sample or a real one).
-      const refId = randomUUID();
-      const testCode = `TEST-${(orderCode?.trim() || 'MAU').toUpperCase()}-${refId.slice(0, 4).toUpperCase()}`;
-      let input: EInvoiceOrderInput;
-      let invDate: string;
       if (orderCode?.trim()) {
-        const found = await this.repository.findOrderIdByCode(orderCode.trim());
-        const order = found ? await this.repository.findOrderForInvoice(found.id) : null;
-        if (!order) return fail('order', 'Không tìm thấy đơn hàng');
-        try {
-          input = mapOrderToInvoiceInput(order, settings);
-          invDate = resolveInvoiceDate(order);
-        } catch (error) {
-          return fail('order', errorMessage(error));
-        }
-        steps.push({ step: 'order', ok: true, detail: `Dùng dữ liệu đơn thật ${order.orderCode} (chỉ đọc, không sửa đơn)` });
-      } else {
-        input = {
-          orderId: refId,
-          orderCode: testCode,
-          receiverEmail: null,
-          items: [
-            { line: 'PHONE_CARD', sku: 'TEST-VT100', productSlug: 'viettel-card', productName: 'Thẻ Viettel', variantName: 'Viettel 100.000đ', faceValue: 100_000, unitPriceInclVat: 100_000, quantity: 1 },
-            { line: 'GAME_CARD', sku: 'TEST-GAR50', productSlug: 'garena-card', productName: 'Thẻ Garena', variantName: 'Garena 50.000đ', faceValue: 50_000, unitPriceInclVat: 50_000, quantity: 2 },
-          ],
-        };
-        invDate = vietnamInvoiceDate();
-        steps.push({ step: 'order', ok: true, detail: 'Giả lập khách thanh toán thành công: 1 thẻ Viettel 100K + 2 thẻ Garena 50K (không tạo đơn thật)' });
+        return fail('order', 'Luồng chạy thử chỉ dùng đơn mẫu. Bỏ trống mã đơn để không tạo hóa đơn trùng với đơn thật.');
       }
+
+      // 1. Sample paid + delivered order. Real orders stay on preview only.
+      const refId = randomUUID();
+      const testCode = `TEST-MAU-${refId.slice(0, 4).toUpperCase()}`;
+      const input: EInvoiceOrderInput = {
+        orderId: refId,
+        orderCode: testCode,
+        receiverEmail: null,
+        items: [
+          { line: 'PHONE_CARD', sku: 'TEST-VT100', productSlug: 'viettel-card', productName: 'Thẻ Viettel', variantName: 'Viettel 100.000đ', faceValue: 100_000, unitPriceInclVat: 100_000, quantity: 1 },
+          { line: 'GAME_CARD', sku: 'TEST-GAR50', productSlug: 'garena-card', productName: 'Thẻ Garena', variantName: 'Garena 50.000đ', faceValue: 50_000, unitPriceInclVat: 50_000, quantity: 2 },
+        ],
+      };
+      const invDate = vietnamInvoiceDate();
+      steps.push({ step: 'order', ok: true, detail: 'Giả lập khách thanh toán thành công: 1 thẻ Viettel 100K + 2 thẻ Garena 50K (không tạo đơn thật)' });
 
       // 2. Build the invoice exactly like production would.
       let built: BuiltMisaInvoice;
@@ -632,6 +754,9 @@ export class EInvoiceIssuerService {
       }
       const doc = await this.repository.findById(id);
       if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
+      if (LOCKED_STATUSES.has(doc.status)) {
+        throw new BadRequestException(alreadyIssuedMessage(doc.order.orderCode, doc));
+      }
       if (doc.status !== EInvoiceDocumentStatus.PENDING) {
         throw new BadRequestException('Chỉ tạo nháp cho hóa đơn đang Chờ phát hành');
       }
@@ -648,12 +773,15 @@ export class EInvoiceIssuerService {
       if (settings.issueMode !== 'PUBLISH') {
         throw new BadRequestException('Đang ở chế độ chỉ tạo nháp — chuyển sang «Phát hành luôn» trong cấu hình MISA trước khi phát hành');
       }
-      const missing = missingCredentialFields(settings);
+      const missing = missingPublishFields(settings);
       if (missing.length > 0) {
         throw new BadRequestException(`Thiếu cấu hình MISA: ${missing.join(', ')}`);
       }
       const doc = await this.repository.findById(id);
       if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
+      if (LOCKED_STATUSES.has(doc.status)) {
+        throw new BadRequestException(alreadyIssuedMessage(doc.order.orderCode, doc));
+      }
       if (doc.status !== EInvoiceDocumentStatus.PENDING) {
         throw new BadRequestException('Chỉ phát hành ngay hóa đơn đang Chờ phát hành');
       }

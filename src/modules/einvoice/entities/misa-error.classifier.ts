@@ -9,7 +9,6 @@
 export type MisaErrorAction = 'RETRY' | 'DUPLICATE' | 'AUTH' | 'BLOCKING' | 'REVIEW';
 
 const RETRY_CODES = new Set([
-  'InvoiceDuplicated',
   'InvoiceNumberNotCotinuous',
   'InvoiceNumberNotContinuous',
   'SystemError',
@@ -18,7 +17,7 @@ const RETRY_CODES = new Set([
   'HTTP_5XX',
 ]);
 
-const DUPLICATE_CODES = new Set(['DuplicateInvoiceRefID']);
+const DUPLICATE_CODES = new Set(['DuplicateInvoiceRefID', 'InvoiceDuplicated']);
 
 const AUTH_CODES = new Set(['TokenExpiredCode', 'InvalidTokenCode', 'UnAuthorize', 'Unauthorized', 'HTTP_401']);
 

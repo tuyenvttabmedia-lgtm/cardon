@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { AuditTargetType, Prisma } from '@prisma/client';
 import { AuditService } from '../../auth/audit.service';
 import { SETTINGS_AUDIT_ACTION } from '../../settings/entities/settings.constants';
@@ -16,6 +16,7 @@ import {
 } from '../entities/einvoice-settings';
 
 const EINVOICE_PAUSE_KEY = 'state.einvoice.pause';
+const EINVOICE_RECONCILE_KEY = 'state.einvoice.reconcile';
 
 export interface EInvoicePauseState {
   paused: boolean;
@@ -62,6 +63,16 @@ export class EInvoiceSettingsService {
     await this.repository.upsert(EINVOICE_PAUSE_KEY, {});
   }
 
+  async getReconcileStamp(): Promise<string | null> {
+    const row = await this.repository.findByKey(EINVOICE_RECONCILE_KEY);
+    const value = row?.value as { date?: string } | null;
+    return value?.date ?? null;
+  }
+
+  async setReconcileStamp(date: string): Promise<void> {
+    await this.repository.upsert(EINVOICE_RECONCILE_KEY, { date });
+  }
+
   async getAdminView() {
     const stored = await this.getStored();
     const resolved = resolveEInvoiceSettings(stored, (enc) => this.decrypt(enc));
@@ -100,11 +111,16 @@ export class EInvoiceSettingsService {
     }
 
     const enabled = dto.enabled ?? current.enabled ?? false;
+    const issueMode = dto.issueMode ?? current.issueMode ?? 'DRAFT';
+    const invTemplateNo = dto.invTemplateNo !== undefined ? dto.invTemplateNo.trim() : current.invTemplateNo;
+    if (issueMode === 'PUBLISH' && !String(invTemplateNo ?? '').trim()) {
+      throw new BadRequestException('Phát hành thật cần mẫu số InvTemplateNo (thường là 1). Giữ chế độ chỉ tạo nháp cho đến khi điền mẫu số.');
+    }
     const next: StoredEInvoiceSettings = {
       ...current,
       enabled,
       dryRun: dto.dryRun ?? current.dryRun ?? true,
-      issueMode: dto.issueMode ?? current.issueMode ?? 'DRAFT',
+      issueMode,
       baseUrl: dto.baseUrl !== undefined ? dto.baseUrl.trim() : current.baseUrl,
       clientId: dto.clientId !== undefined ? dto.clientId.trim() : current.clientId,
       clientSecretEnc: this.mergeSecret(dto.clientSecret, current.clientSecretEnc),
@@ -113,7 +129,7 @@ export class EInvoiceSettingsService {
       passwordEnc: this.mergeSecret(dto.password, current.passwordEnc),
       signType: dto.signType ?? current.signType ?? 2,
       invSeries: dto.invSeries !== undefined ? dto.invSeries.trim().toUpperCase() : current.invSeries,
-      invTemplateNo: dto.invTemplateNo !== undefined ? dto.invTemplateNo.trim() : current.invTemplateNo,
+      invTemplateNo,
       sendEmail: dto.sendEmail ?? current.sendEmail ?? true,
       buyerFullName: dto.buyerFullName !== undefined ? dto.buyerFullName.trim() : current.buyerFullName,
       paymentMethodName:

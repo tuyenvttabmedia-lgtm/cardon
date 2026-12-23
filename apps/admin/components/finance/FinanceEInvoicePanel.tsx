@@ -10,6 +10,7 @@ import { ApiClientError, einvoiceAdminApi } from '@/services/api-client';
 import {
   EINVOICE_STATUS_LABELS,
   type EInvoiceDocument,
+  type EInvoiceGapList,
   type EInvoicePreview,
   type EInvoiceStatus,
   type EInvoiceSummary,
@@ -50,18 +51,21 @@ export function FinanceEInvoicePanel() {
   const [selected, setSelected] = useState<EInvoiceDocument | null>(null);
   const [orderCode, setOrderCode] = useState('');
   const [preview, setPreview] = useState<EInvoicePreview | null>(null);
+  const [gaps, setGaps] = useState<EInvoiceGapList | null>(null);
   const pageSize = 20;
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [s, list] = await Promise.all([
+      const [s, list, gapList] = await Promise.all([
         einvoiceAdminApi.summary(),
         einvoiceAdminApi.list({ status: status || undefined, q: query.trim() || undefined, page, pageSize }),
+        einvoiceAdminApi.gaps(),
       ]);
       setSummary(s);
       setItems(list.items);
       setTotal(list.total);
+      setGaps(gapList);
     } catch (err) {
       setError(errorText(err));
     }
@@ -156,6 +160,46 @@ export function FinanceEInvoicePanel() {
             </button>
           ))}
         </div>
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="text-sm font-semibold text-slate-800">Đối soát đơn chưa có hóa đơn</div>
+        <p className="text-xs text-slate-500">
+          Đơn bán lẻ đã thanh toán và đã giao từ {gaps ? new Date(gaps.since).toLocaleString('vi-VN') : '…'}, chưa có
+          hóa đơn nháp hoặc đã phát hành. Chỉ liệt kê, không tự xuất.
+        </p>
+        {!gaps || gaps.total === 0 ? (
+          <p className="text-sm text-emerald-800">Không có đơn lệch.</p>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-sm text-amber-900">{gaps.total} đơn cần xem.</p>
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead className="text-left text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-3">Đơn hàng</th>
+                    <th className="py-2 pr-3">Ngày tạo</th>
+                    <th className="py-2 pr-3 text-right">Khách trả</th>
+                    <th className="py-2 pr-3">Hóa đơn</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {gaps.items.map((row) => (
+                    <tr key={row.orderId} className="border-t border-slate-100">
+                      <td className="py-2 pr-3 font-mono text-xs">{row.orderCode}</td>
+                      <td className="py-2 pr-3">{new Date(row.createdAt).toLocaleString('vi-VN')}</td>
+                      <td className="py-2 pr-3 text-right">{vnd(row.customerPaid ?? row.sellAmount)}</td>
+                      <td className="py-2 pr-3">
+                        {row.invoiceStatus ? EINVOICE_STATUS_LABELS[row.invoiceStatus] : 'Chưa có'}
+                        {row.lastErrorCode && <div className="text-xs text-red-700">{row.lastErrorCode}</div>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </Card>
 
       <Card className="space-y-3">

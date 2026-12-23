@@ -2917,6 +2917,9 @@ export const einvoiceAdminApi = {
   summary() {
     return apiRequest<import('@/types/einvoice').EInvoiceSummary>('/admin/einvoice/summary');
   },
+  gaps() {
+    return apiRequest<import('@/types/einvoice').EInvoiceGapList>('/admin/einvoice/gaps');
+  },
   list(params: { status?: string; q?: string; page?: number; pageSize?: number }) {
     const q = new URLSearchParams();
     if (params.status) q.set('status', params.status);

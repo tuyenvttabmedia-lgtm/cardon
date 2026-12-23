@@ -87,6 +87,12 @@ export class EInvoiceAdminController {
     };
   }
 
+  @Get('gaps')
+  @Permissions(FINANCE_PERMISSIONS.VIEW)
+  gaps() {
+    return this.issuer.listGaps();
+  }
+
   @Get('documents')
   @Permissions(FINANCE_PERMISSIONS.VIEW)
   async list(@Query() query: ListEInvoicesQueryDto) {
