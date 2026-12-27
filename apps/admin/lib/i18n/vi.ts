@@ -92,6 +92,7 @@ export const vi = {
     EXPIRED: 'Hết hạn',
     REFUNDED: 'Đã hoàn tiền',
     PROCESSING: 'Đang xử lý',
+    TIMEOUT: 'Hết thời gian chờ',
     COMPLETED: 'Hoàn tất',
     WAITING_ADMIN_RETRY: 'Chờ admin giao lại',
     NEED_MANUAL_REVIEW: 'Cần hỗ trợ thủ công',

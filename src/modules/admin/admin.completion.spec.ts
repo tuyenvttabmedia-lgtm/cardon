@@ -147,6 +147,8 @@ describe('Phase 5C.1 — Provider operations', () => {
       providerReference: 'REF-1',
       requestPayload: { apiKey: 'secret-key' },
       responsePayload: { pin: '1234' },
+      errorCode: 'OUT_OF_STOCK',
+      errorMessage: 'Out Of Stock',
       createdAt: new Date('2026-06-18T10:00:00.000Z'),
       updatedAt: new Date('2026-06-18T10:00:00.000Z'),
     };
@@ -176,6 +178,8 @@ describe('Phase 5C.1 — Provider operations', () => {
     expect(result.total).toBe(1);
     expect(result.items[0].requestPayload).toEqual({ apiKey: '[REDACTED]' });
     expect(result.items[0].responsePayload).toEqual({ pin: '[REDACTED]' });
+    expect(result.items[0].errorCode).toBe('OUT_OF_STOCK');
+    expect(result.items[0].errorMessage).toBe('Out Of Stock');
   });
 });
 

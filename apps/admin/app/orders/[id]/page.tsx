@@ -29,6 +29,7 @@ import {
   buildDigitalDeliveryEvidence,
   formatFulfillmentEventMeta,
 } from '@/lib/order-delivery-evidence';
+import { explainProviderAttempt } from '@/lib/provider-error-explain';
 
 import { adminApi, ApiClientError } from '@/services/api-client';
 import { CopyValueRow, formatExpire } from '@/components/orders/DeliveryField';
@@ -690,8 +691,18 @@ export default function OrderDetailPage() {
                 Chưa có giao dịch nhà cung cấp. Thường do đơn chưa thanh toán thành công hoặc chưa bắt đầu giao hàng.
               </p>
             ) : (
-            detail.providerTrace.map((tx) => (
+            detail.providerTrace.map((tx) => {
+              const explain = explainProviderAttempt(tx);
+              const toneClass =
+                explain.tone === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                  : explain.tone === 'warning'
+                    ? 'border-amber-200 bg-amber-50 text-amber-950'
+                    : explain.tone === 'danger'
+                      ? 'border-red-200 bg-red-50 text-red-950'
+                      : 'border-slate-200 bg-slate-50 text-slate-800';
 
+              return (
               <div key={String(tx.id)} className="rounded border p-3 text-sm">
 
                 <p>
@@ -706,19 +717,49 @@ export default function OrderDetailPage() {
 
                   <strong>{vi.orders.attempt}:</strong> {String(tx.attempt)} | <strong>{vi.orders.status}:</strong>{' '}
 
-                  {String(tx.status)} | <strong>{vi.orders.cost}:</strong> {String(tx.cost ?? '—')}
+                  {translateStatus(String(tx.status))} | <strong>{vi.orders.cost}:</strong> {String(tx.cost ?? '—')}
 
                 </p>
 
-                <pre className="mt-2 max-h-32 overflow-auto rounded bg-slate-50 p-2 text-xs">
+                <div className={`mt-3 space-y-1 rounded-lg border px-3 py-2 ${toneClass}`}>
+                  <p className="font-semibold">{explain.title}</p>
+                  <p>{explain.meaning}</p>
+                  <p>
+                    <strong>Việc cần làm:</strong> {explain.nextStep}
+                  </p>
+                  {explain.codes.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-xs">
+                      {explain.codes.map((item) => (
+                        <li key={`${item.label}:${item.value}`}>
+                          <span className="font-medium">{item.label}:</span> {item.value}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
 
-                  {JSON.stringify(tx.responsePayload, null, 2)}
+                {Array.isArray(tx.retryHistory) && tx.retryHistory.length > 0 && (
+                  <div className="mt-2 text-xs text-slate-600">
+                    <p className="font-medium">Nhật ký gọi NCC</p>
+                    {(tx.retryHistory as Array<{ id?: string; createdAt?: string; status?: string; errorMessage?: string | null }>).map((log, index) => (
+                      <p key={String(log.id ?? index)}>
+                        {log.createdAt ? formatDateTime(String(log.createdAt)) : '—'} · {translateStatus(String(log.status ?? '—'))}
+                        {log.errorMessage ? ` · ${log.errorMessage}` : ''}
+                      </p>
+                    ))}
+                  </div>
+                )}
 
-                </pre>
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs text-slate-500">Dữ liệu gốc NCC</summary>
+                  <pre className="mt-2 max-h-48 overflow-auto rounded bg-slate-50 p-2 text-xs">
+                    {JSON.stringify(tx.responsePayload, null, 2)}
+                  </pre>
+                </details>
 
               </div>
-
-            ))
+              );
+            })
             )}
 
           </Card>

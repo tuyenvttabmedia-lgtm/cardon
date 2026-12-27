@@ -35,6 +35,8 @@ export interface AdminProviderTransactionView {
   providerReference: string | null;
   createdAt: string;
   updatedAt: string;
+  errorCode: string | null;
+  errorMessage: string | null;
   requestPayload: unknown;
   responsePayload: unknown;
 }
@@ -54,6 +56,8 @@ export function mapAdminProviderTransaction(
     providerReference: row.providerReference,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    errorCode: row.errorCode,
+    errorMessage: row.errorMessage,
     requestPayload: sanitizeProviderPayload(row.requestPayload),
     responsePayload: sanitizeProviderPayload(row.responsePayload),
   };
