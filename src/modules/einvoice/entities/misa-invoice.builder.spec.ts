@@ -289,6 +289,18 @@ describe('goods names', () => {
     ).toBe('eSIM Hàn Quốc - 1GB 7 ngày');
   });
 
+  it('eSIM: does not repeat the destination', () => {
+    expect(
+      invoiceGoodsName(
+        item({ line: 'ESIM', productName: 'eSIM Châu Á', variantName: 'Châu Á — 500 MB - 3 ngày' }),
+        '',
+      ),
+    ).toBe('eSIM Châu Á — 500 MB - 3 ngày');
+    expect(invoiceGoodsName(item({ line: 'ESIM', productName: 'eSIM Anh', variantName: 'Anhduc 1GB' }), '')).toBe(
+      'eSIM Anh - Anhduc 1GB',
+    );
+  });
+
   it('applies a per-line template', () => {
     expect(invoiceGoodsName(item({}), 'Thẻ cào {product} mệnh giá {face}đ')).toBe(
       'Thẻ cào Thẻ Viettel mệnh giá 100.000đ',

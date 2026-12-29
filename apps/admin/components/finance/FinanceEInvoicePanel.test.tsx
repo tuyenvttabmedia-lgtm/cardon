@@ -23,6 +23,7 @@ vi.mock('@/services/api-client', () => ({
     correct: vi.fn(),
     requeue: vi.fn(),
     resolve: vi.fn(),
+    remove: vi.fn(),
   },
 }));
 
@@ -176,5 +177,42 @@ describe('FinanceEInvoicePanel actions', () => {
     expect(await screen.findByText('CQT chấp nhận')).toBeTruthy();
     expect(screen.queryByText('Sửa')).toBeNull();
     expect(screen.queryByText('Đưa vào chờ')).toBeNull();
+    expect(screen.queryByText('Xóa')).toBeNull();
+  });
+
+  it('withdraws a queued invoice by deleting or cancelling it', async () => {
+    mockApi(true);
+    vi.mocked(einvoiceAdminApi.list).mockResolvedValue({
+      items: [doc({ id: 'p1', status: 'PENDING', lastErrorCode: null })],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+    render(createElement(FinanceEInvoicePanel));
+    fireEvent.click(await screen.findByText('Rút khỏi hàng chờ'));
+    expect(screen.getByText(/sẽ tự tạo lại hóa đơn/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Xác nhận'));
+    await waitFor(() => expect(einvoiceAdminApi.remove).toHaveBeenCalledWith('p1'));
+
+    await waitFor(() => expect(screen.queryByText('Xác nhận')).toBeNull());
+    fireEvent.click(screen.getByText('Rút khỏi hàng chờ'));
+    fireEvent.change(screen.getByLabelText('Cách rút khỏi hàng chờ'), { target: { value: 'CANCELLED' } });
+    fireEvent.click(screen.getByText('Xác nhận'));
+    await waitFor(() => expect(einvoiceAdminApi.resolve).toHaveBeenCalledWith('p1', { resolution: 'CANCELLED' }));
+  });
+
+  it('deletes a cancelled invoice after confirmation', async () => {
+    mockApi(false);
+    vi.mocked(einvoiceAdminApi.list).mockResolvedValue({
+      items: [doc({ id: 'c1', status: 'SKIPPED', lastErrorCode: 'CANCELLED_BY_ADMIN' })],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(createElement(FinanceEInvoicePanel));
+    fireEvent.click(await screen.findByText('Xóa'));
+    await waitFor(() => expect(einvoiceAdminApi.remove).toHaveBeenCalledWith('c1'));
+    confirm.mockRestore();
   });
 });

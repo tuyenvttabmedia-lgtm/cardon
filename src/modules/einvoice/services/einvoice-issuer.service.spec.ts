@@ -96,6 +96,7 @@ function setup(stored: Record<string, unknown> = {}) {
     releaseLease: jest.fn().mockResolvedValue(undefined),
     promoteDryRuns: jest.fn().mockResolvedValue({ count: 0 }),
     updateIfStatus: jest.fn().mockResolvedValue({ count: 1 }),
+    deleteIfUnchanged: jest.fn().mockResolvedValue({ count: 1 }),
     updateOrderInvoice: jest.fn().mockResolvedValue({}),
     findDraftedToSync: jest.fn().mockResolvedValue([]),
     findIssuedToCheck: jest.fn().mockResolvedValue([]),
@@ -691,6 +692,48 @@ describe('EInvoiceIssuerService', () => {
     ]);
     await issuer.maybeMonitor();
     expect(alerts.alert).toHaveBeenCalledWith('ORDER_REFUNDED:CO9', expect.stringContaining('một phần'));
+  });
+
+  it('deletes a never-sent queued invoice and records the action', async () => {
+    const { issuer, repository, client, settingsService } = setup();
+    repository.findById.mockResolvedValue(doc({ status: 'PENDING', attempts: 0 }));
+    await expect(issuer.remove('doc-1', 'admin')).resolves.toEqual({ id: 'doc-1', deleted: true });
+    expect(client.status).not.toHaveBeenCalled();
+    expect(repository.deleteIfUnchanged).toHaveBeenCalled();
+    expect(settingsService.recordAction).toHaveBeenCalledWith('admin', ORDER_ID, 'DELETE', expect.anything());
+  });
+
+  it('only deletes an attempted invoice once MISA no longer has it', async () => {
+    const { issuer, repository, client } = setup();
+    repository.findById.mockResolvedValue(doc({ status: 'SKIPPED', lastErrorCode: 'CANCELLED_BY_ADMIN' }));
+    client.webList.mockResolvedValueOnce([{ refId: ORDER_ID, transactionId: null, invNo: null, publishStatus: 0, raw: {} }]);
+    await expect(issuer.remove('doc-1', 'admin')).rejects.toThrow('vẫn còn trên MISA');
+    expect(repository.deleteIfUnchanged).not.toHaveBeenCalled();
+    await expect(issuer.remove('doc-1', 'admin')).resolves.toMatchObject({ deleted: true });
+  });
+
+  it('refuses to delete sent, in-flight or manually handled invoices', async () => {
+    const { issuer, repository } = setup();
+    for (const status of ['DRAFTED', 'ISSUED', 'PUBLISHING']) {
+      repository.findById.mockResolvedValue(doc({ status }));
+      await expect(issuer.remove('doc-1', 'admin')).rejects.toThrow('Không thể xóa');
+    }
+    repository.findById.mockResolvedValue(doc({ status: 'SKIPPED', lastErrorCode: 'MANUAL_HANDLED' }));
+    await expect(issuer.remove('doc-1', 'admin')).rejects.toThrow('xử lý thủ công');
+    repository.findById.mockResolvedValue(doc({ status: 'PENDING', attempts: 0 }));
+    repository.deleteIfUnchanged.mockResolvedValue({ count: 0 });
+    await expect(issuer.remove('doc-1', 'admin')).rejects.toThrow('vừa đổi trạng thái');
+  });
+
+  it('cancels a queued invoice', async () => {
+    const { issuer, repository } = setup();
+    repository.findById.mockResolvedValue(doc({ status: 'PENDING', attempts: 0 }));
+    await issuer.resolveManually('doc-1', { resolution: 'CANCELLED' }, 'admin');
+    expect(repository.updateIfStatus).toHaveBeenCalledWith(
+      'doc-1',
+      ['PENDING'],
+      expect.objectContaining({ status: 'SKIPPED', lastErrorCode: 'CANCELLED_BY_ADMIN' }),
+    );
   });
 
   it('refuses to reopen a draft that still exists on MISA', async () => {

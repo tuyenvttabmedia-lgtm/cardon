@@ -1186,7 +1186,7 @@ export class EInvoiceIssuerService {
   async resolveManually(id: string, dto: ResolveEInvoiceDto, adminId: string) {
     const doc = await this.repository.findById(id);
     if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
-    if (![...EDITABLE_STATUSES, EInvoiceDocumentStatus.DRAFTED].includes(doc.status)) {
+    if (![...EDITABLE_STATUSES, EInvoiceDocumentStatus.PENDING, EInvoiceDocumentStatus.DRAFTED].includes(doc.status)) {
       throw new BadRequestException('Không thể đóng hóa đơn ở trạng thái hiện tại');
     }
     this.assertNotResolved(doc);
@@ -1219,6 +1219,52 @@ export class EInvoiceIssuerService {
     if (result.count === 0) throw new BadRequestException('Hóa đơn vừa đổi trạng thái, vui lòng tải lại');
     await this.settingsService.recordAction(adminId, doc.orderId, code, { note: note ?? null, invNo: invNo ?? null });
     return this.repository.findById(id);
+  }
+
+  /** Removes an unsent document so the order is treated as never invoiced. */
+  remove(id: string, adminId: string) {
+    return this.manualLease(async () => {
+      const doc = await this.repository.findById(id);
+      if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
+      if (![...EDITABLE_STATUSES, EInvoiceDocumentStatus.PENDING].includes(doc.status)) {
+        throw new BadRequestException('Không thể xóa hóa đơn ở trạng thái hiện tại');
+      }
+      if (doc.lastErrorCode === RESOLVED_MANUAL) {
+        throw new BadRequestException('Hóa đơn đã xử lý thủ công trên MISA nên không được xóa');
+      }
+      if (doc.transactionId || doc.invNo) {
+        throw new BadRequestException('Hóa đơn đã có số hoặc mã tra cứu MISA nên không được xóa');
+      }
+      if (doc.attempts > 0 || doc.publishingAt || doc.lastResponse != null) {
+        const settings = await this.settingsService.resolve();
+        const missing = missingCredentialFields(settings);
+        if (missing.length > 0) throw new BadRequestException(`Thiếu cấu hình MISA: ${missing.join(', ')}`);
+        let lookup: DraftLookup;
+        try {
+          lookup = await this.lookupDrafts(settings, [doc.refId]);
+        } catch (error) {
+          throw new BadRequestException(`Không kiểm tra được trạng thái trên MISA: ${errorMessage(error)}`);
+        }
+        const ref = doc.refId.toLowerCase();
+        const published = lookup.published.get(ref);
+        if (published) {
+          await this.markIssued(doc, published, published.raw);
+          throw new BadRequestException('Hóa đơn này đã được phát hành trên MISA');
+        }
+        if (lookup.present.has(ref) || !lookup.reliable) {
+          throw new BadRequestException('Hóa đơn vẫn còn trên MISA. Hãy xóa nháp đó trên MISA trước.');
+        }
+      }
+      const result = await this.repository.deleteIfUnchanged(doc);
+      if (result.count === 0) throw new BadRequestException('Hóa đơn vừa đổi trạng thái, vui lòng tải lại');
+      await this.settingsService.recordAction(adminId, doc.orderId, 'DELETE', {
+        status: doc.status,
+        lastErrorCode: doc.lastErrorCode,
+        attempts: doc.attempts,
+        totalAmount: doc.totalAmount?.toString() ?? null,
+      });
+      return { id: doc.id, deleted: true };
+    });
   }
 
   /** Moves a draft that was deleted in MISA back to review so it can be sent again. */
