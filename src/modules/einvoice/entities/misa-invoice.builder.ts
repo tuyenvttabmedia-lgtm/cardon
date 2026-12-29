@@ -163,6 +163,12 @@ export function invoiceGoodsName(item: EInvoiceOrderItemInput, template: string)
     const variant = item.variantName.trim();
     const product = item.productName.trim();
     if (!product || variant.toLowerCase().includes(product.toLowerCase())) return variant;
+    // "eSIM Châu Á" + "Châu Á — 500 MB" → "eSIM Châu Á — 500 MB".
+    const destination = /^esim\s+(.+)$/i.exec(product)?.[1].toLowerCase();
+    if (destination && variant.toLowerCase().startsWith(destination)) {
+      const rest = variant.slice(destination.length);
+      if (!rest || /^[\s\-–—,:]/.test(rest)) return `eSIM ${variant}`;
+    }
     return `${product} - ${variant}`;
   }
   return esaleInvoiceGoodsName({

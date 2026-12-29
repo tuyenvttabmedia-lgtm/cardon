@@ -312,6 +312,23 @@ export class EInvoiceRepository {
     return this.prisma.eInvoiceDocument.updateMany({ where: { id, status: { in: statuses } }, data });
   }
 
+  /** Deletes only the exact version that was inspected. */
+  deleteIfUnchanged(doc: {
+    id: string;
+    status: EInvoiceDocumentStatus;
+    attempts: number;
+    lastErrorCode: string | null;
+  }) {
+    return this.prisma.eInvoiceDocument.deleteMany({
+      where: {
+        id: doc.id,
+        status: doc.status,
+        attempts: doc.attempts,
+        lastErrorCode: doc.lastErrorCode,
+      },
+    });
+  }
+
   updateOrderInvoice(orderId: string, invoiceRequired: boolean, invoiceMetadata: Prisma.InputJsonValue) {
     return this.prisma.order.update({ where: { id: orderId }, data: { invoiceRequired, invoiceMetadata } });
   }

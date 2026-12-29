@@ -48,6 +48,23 @@ function isEditable(doc: EInvoiceDocument) {
   return ['NEEDS_REVIEW', 'SKIPPED', 'DRY_RUN'].includes(doc.status) && !isResolved(doc);
 }
 
+function isDeletable(doc: EInvoiceDocument) {
+  return (
+    ['NEEDS_REVIEW', 'SKIPPED', 'DRY_RUN'].includes(doc.status) &&
+    doc.lastErrorCode !== 'MANUAL_HANDLED' &&
+    !doc.invNo &&
+    !doc.transactionId
+  );
+}
+
+function deleteHint(doc: EInvoiceDocument, summary: EInvoiceSummary | null) {
+  const inScope =
+    summary?.enabled && summary.startFrom && Date.parse(doc.order.createdAt) >= Date.parse(summary.startFrom);
+  return inScope
+    ? 'Đơn này nằm trong phạm vi tự xuất, nên sau khi xóa hệ thống sẽ tự tạo lại hóa đơn. Nếu không muốn xuất, hãy để hóa đơn ở trạng thái đã hủy.'
+    : 'Đơn trở về trạng thái chưa có hóa đơn. Nếu sau này đơn nằm trong phạm vi tự xuất, hệ thống sẽ tự tạo lại.';
+}
+
 function taxStatusLabel(doc: EInvoiceDocument): string | null {
   if (doc.status !== 'ISSUED' || !doc.lastResponse || typeof doc.lastResponse !== 'object') return null;
   const raw = doc.lastResponse as Record<string, unknown>;
@@ -252,6 +269,79 @@ function ResolveEditor({
   );
 }
 
+function WithdrawEditor({
+  doc,
+  hint,
+  onClose,
+  onSaved,
+}: {
+  doc: EInvoiceDocument;
+  hint: string;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [action, setAction] = useState<'DELETE' | 'CANCELLED'>('DELETE');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (action === 'DELETE') await einvoiceAdminApi.remove(doc.id);
+      else
+        await einvoiceAdminApi.resolve(doc.id, {
+          resolution: 'CANCELLED',
+          ...(note.trim() ? { note: note.trim() } : {}),
+        });
+      await onSaved();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="space-y-3">
+      <div className="text-sm font-semibold">Rút khỏi hàng chờ — {doc.order.orderCode}</div>
+      {error && <ErrorMessage message={error} />}
+      <div className="grid gap-3 md:grid-cols-2">
+        <div>
+          <Label>Cách xử lý</Label>
+          <Select
+            className="mt-1"
+            aria-label="Cách rút khỏi hàng chờ"
+            value={action}
+            onChange={(e) => setAction(e.target.value === 'CANCELLED' ? 'CANCELLED' : 'DELETE')}
+          >
+            <option value="DELETE">Xóa hẳn (tạo nhầm hoặc tạo thử)</option>
+            <option value="CANCELLED">Hủy, không xuất hóa đơn</option>
+          </Select>
+        </div>
+        {action === 'CANCELLED' && (
+          <div>
+            <Label>Ghi chú</Label>
+            <Input className="mt-1" aria-label="Ghi chú" value={note} onChange={(e) => setNote(e.target.value)} />
+          </div>
+        )}
+      </div>
+      <p className="text-xs text-slate-500">
+        {action === 'DELETE' ? hint : 'Giữ lại bản ghi đã hủy để hệ thống không tự xuất hóa đơn cho đơn này.'}
+      </p>
+      <div className="flex gap-2">
+        <Button size="sm" variant="danger" disabled={busy} onClick={() => void save()}>
+          Xác nhận
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>
+          Quay lại
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 export function FinanceEInvoicePanel() {
   const { user, can } = useAuth();
   const canManage = can('finance.manage');
@@ -271,6 +361,7 @@ export function FinanceEInvoicePanel() {
   const [editor, setEditor] = useState<
     | { kind: 'correct'; doc: EInvoiceDocument; form: EInvoiceCorrectionForm }
     | { kind: 'resolve'; doc: EInvoiceDocument }
+    | { kind: 'withdraw'; doc: EInvoiceDocument }
     | null
   >(null);
   const pageSize = 20;
@@ -322,6 +413,7 @@ export function FinanceEInvoicePanel() {
   }
 
   async function editorSaved() {
+    if (editor && selected?.id === editor.doc.id) setSelected(null);
     setEditor(null);
     await load();
   }
@@ -485,6 +577,15 @@ export function FinanceEInvoicePanel() {
       {editor?.kind === 'resolve' && (
         <ResolveEditor key={editor.doc.id} doc={editor.doc} onClose={() => setEditor(null)} onSaved={editorSaved} />
       )}
+      {editor?.kind === 'withdraw' && (
+        <WithdrawEditor
+          key={editor.doc.id}
+          doc={editor.doc}
+          hint={deleteHint(editor.doc, summary)}
+          onClose={() => setEditor(null)}
+          onSaved={editorSaved}
+        />
+      )}
 
       <Card className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -628,6 +729,31 @@ export function FinanceEInvoicePanel() {
                           onClick={() => setEditor({ kind: 'resolve', doc })}
                         >
                           Đóng HĐ
+                        </Button>
+                      )}
+                      {canManage && doc.status === 'PENDING' && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busyId === doc.id}
+                          onClick={() => setEditor({ kind: 'withdraw', doc })}
+                        >
+                          Rút khỏi hàng chờ
+                        </Button>
+                      )}
+                      {canManage && isDeletable(doc) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busyId === doc.id}
+                          onClick={() => {
+                            if (window.confirm(`Xóa hẳn hóa đơn của ${doc.order.orderCode}? ${deleteHint(doc, summary)}`)) {
+                              if (selected?.id === doc.id) setSelected(null);
+                              void act(doc.id, () => einvoiceAdminApi.remove(doc.id));
+                            }
+                          }}
+                        >
+                          Xóa
                         </Button>
                       )}
                       {canManage && doc.status === 'PENDING' && (

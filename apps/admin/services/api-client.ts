@@ -2960,6 +2960,9 @@ export const einvoiceAdminApi = {
       body,
     });
   },
+  remove(id: string) {
+    return apiRequest<{ id: string; deleted: boolean }>(`/admin/einvoice/documents/${id}`, { method: 'DELETE' });
+  },
   reopenDraft(id: string) {
     return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/reopen-draft`, {
       method: 'POST',

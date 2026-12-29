@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -161,6 +162,12 @@ export class EInvoiceAdminController {
     @Body() dto: ResolveEInvoiceDto,
   ) {
     return this.issuer.resolveManually(id, dto, user.id);
+  }
+
+  @Delete('documents/:id')
+  @Permissions(FINANCE_PERMISSIONS.MANAGE)
+  remove(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.issuer.remove(id, user.id);
   }
 
   @Post('documents/:id/reopen-draft')
