@@ -1,8 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  CompanyInvoiceFields,
+  companyInvoicePayload,
+  emptyCompanyInvoiceForm,
+  validateCompanyInvoiceForm,
+  type CompanyInvoiceFormValue,
+} from '@/components/checkout/CompanyInvoiceFields';
 import { EsimInstallPanel } from '@/components/esim/EsimInstallPanel';
 import { useLocale, useT } from '@/components/i18n/LocaleProvider';
+import { isCompanyInvoiceVisible } from '@/hooks/useSiteConfig';
+import { getSiteConfig } from '@/lib/cms-api';
+import type { MessageKey } from '@/lib/i18n/messages';
 import {
   esimCheckoutErrorMessage,
   fetchPublicPaymentMethods,
@@ -44,6 +54,9 @@ export function EsimManageCard({ esim }: { esim: EsimDelivery }) {
   const [topupLoading, setTopupLoading] = useState(false);
   const [topupError, setTopupError] = useState('');
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [allowCompanyInvoice, setAllowCompanyInvoice] = useState(false);
+  const [companyInvoice, setCompanyInvoice] = useState<CompanyInvoiceFormValue>(emptyCompanyInvoiceForm);
+  const [invoiceErrors, setInvoiceErrors] = useState(false);
   const installRef = useRef<HTMLDivElement>(null);
   const scrollInstallOnOpen = useRef(false);
 
@@ -79,6 +92,7 @@ export function EsimManageCard({ esim }: { esim: EsimDelivery }) {
     setShowTopup(true);
     setTopupLoading(true);
     setTopupError('');
+    void getSiteConfig().then((config) => setAllowCompanyInvoice(isCompanyInvoiceVisible(config)));
     try {
       const payload = await accountApi.listEsimTopups(orderId);
       setPackages(payload.packages);
@@ -92,6 +106,12 @@ export function EsimManageCard({ esim }: { esim: EsimDelivery }) {
 
   async function payTopup(pack: EsimTopupPackageOffer) {
     if (!orderId || payingId) return;
+    const invoiceError = allowCompanyInvoice ? validateCompanyInvoiceForm(companyInvoice) : null;
+    setInvoiceErrors(Boolean(invoiceError));
+    if (invoiceError) {
+      setTopupError(t(invoiceError as MessageKey));
+      return;
+    }
     setPayingId(pack.providerPackageId);
     setTopupError('');
     try {
@@ -103,6 +123,7 @@ export function EsimManageCard({ esim }: { esim: EsimDelivery }) {
       const order = await accountApi.createEsimTopup(orderId, {
         packageId: pack.providerPackageId,
         paymentMethodCode,
+        ...(allowCompanyInvoice ? companyInvoicePayload(companyInvoice) : {}),
       });
       const method = methods.find((row) => row.methodCode === paymentMethodCode);
       const gateway = method?.gatewayCode ?? 'SEPAY';
@@ -268,6 +289,14 @@ export function EsimManageCard({ esim }: { esim: EsimDelivery }) {
           {topupError ? <p className="mt-3 text-sm text-red-600">{topupError}</p> : null}
           {!topupLoading && packages.length === 0 ? (
             <p className="mt-3 text-sm text-cardon-gray">{t('esim.topupEmpty')}</p>
+          ) : null}
+          {allowCompanyInvoice && packages.length > 0 ? (
+            <CompanyInvoiceFields
+              className="mt-3"
+              value={companyInvoice}
+              onChange={setCompanyInvoice}
+              showErrors={invoiceErrors}
+            />
           ) : null}
           <ul className="mt-3 space-y-2">
             {packages.map((pack) => (

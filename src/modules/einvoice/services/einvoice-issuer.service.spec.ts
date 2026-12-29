@@ -106,7 +106,7 @@ function setup(stored: Record<string, unknown> = {}) {
   const client = {
     publish: jest.fn(),
     status: jest.fn().mockResolvedValue([]),
-    webPublished: jest.fn().mockResolvedValue([]),
+    webList: jest.fn().mockResolvedValue([]),
     resolveDraftTemplateId: jest.fn().mockResolvedValue('TPL-1'),
     insertDrafts: jest.fn(),
     getToken: jest.fn().mockResolvedValue('tok'),
@@ -652,9 +652,106 @@ describe('EInvoiceIssuerService', () => {
   it('syncs drafts published on the meInvoice web app', async () => {
     const { issuer, repository, client } = setup();
     repository.findDraftedToSync.mockResolvedValue([doc({ id: 'd', status: 'DRAFTED' })]);
-    client.webPublished.mockResolvedValue([{ refId: ORDER_ID, transactionId: 'TX7', invNo: '7', publishStatus: 1, raw: {} }]);
+    client.webList.mockResolvedValue([{ refId: ORDER_ID, transactionId: 'TX7', invNo: '7', publishStatus: 6, raw: {} }]);
     await issuer.maybeMonitor();
     expect(repository.update).toHaveBeenCalledWith('d', expect.objectContaining({ status: 'ISSUED', transactionId: 'TX7' }));
+  });
+
+  it('flags a draft that disappeared from MISA and clears the flag when it is back', async () => {
+    const { issuer, repository, client, alerts } = setup();
+    const now = new Date('2026-12-09T00:00:00Z');
+    const draft = doc({ id: 'd', status: 'DRAFTED', lastErrorCode: null, publishingAt: new Date('2026-12-08T00:00:00Z') });
+    repository.findDraftedToSync.mockResolvedValue([draft]);
+    await issuer.maybeMonitor(now);
+    expect(repository.updateIfStatus).toHaveBeenCalledWith('d', ['DRAFTED'], expect.objectContaining({ lastErrorCode: 'DRAFT_MISSING' }));
+    expect(alerts.alert).toHaveBeenCalledWith('DRAFT_MISSING:CO100', expect.any(String));
+
+    repository.findDraftedToSync.mockResolvedValue([{ ...draft, lastErrorCode: 'DRAFT_MISSING' }]);
+    client.webList.mockResolvedValue([{ refId: ORDER_ID, transactionId: null, invNo: '<Chưa cấp số>', publishStatus: 0, raw: {} }]);
+    await issuer.maybeMonitor(new Date(now.getTime() + 11 * 60_000));
+    expect(repository.updateIfStatus).toHaveBeenLastCalledWith('d', ['DRAFTED'], { lastErrorCode: null, lastErrorMessage: null });
+  });
+
+  it('alerts after repeated monitor failures', async () => {
+    const { issuer, repository, client, alerts } = setup();
+    repository.findIssuedToCheck.mockResolvedValue([doc({ status: 'ISSUED', transactionId: 'TX2' })]);
+    client.status.mockRejectedValue(new Error('down'));
+    const start = Date.parse('2026-12-09T00:00:00Z');
+    await issuer.maybeMonitor(new Date(start));
+    await issuer.maybeMonitor(new Date(start + 11 * 60_000));
+    expect(alerts.alert).not.toHaveBeenCalled();
+    await issuer.maybeMonitor(new Date(start + 22 * 60_000));
+    expect(alerts.alert).toHaveBeenCalledWith('MONITOR_FAILED', expect.stringContaining('down'));
+  });
+
+  it('labels partial refunds after issuing', async () => {
+    const { issuer, repository, alerts } = setup();
+    repository.findIssuedRefunded.mockResolvedValue([
+      doc({ status: 'ISSUED', order: { orderCode: 'CO9', paymentStatus: 'PAID' } }),
+    ]);
+    await issuer.maybeMonitor();
+    expect(alerts.alert).toHaveBeenCalledWith('ORDER_REFUNDED:CO9', expect.stringContaining('một phần'));
+  });
+
+  it('refuses to reopen a draft that still exists on MISA', async () => {
+    const { issuer, repository, client } = setup();
+    repository.findById.mockResolvedValue(doc({ status: 'DRAFTED', order: { orderCode: 'CO100' } }));
+    client.webList.mockResolvedValue([{ refId: ORDER_ID, transactionId: null, invNo: '<Chưa cấp số>', publishStatus: 0, raw: {} }]);
+    await expect(issuer.reopenDraft('doc-1', 'admin')).rejects.toThrow('vẫn còn trên MISA');
+    expect(repository.updateIfStatus).not.toHaveBeenCalled();
+  });
+
+  it('checks the meInvoice web list before closing a draft', async () => {
+    const { issuer, repository, client } = setup();
+    repository.findById.mockResolvedValue(doc({ status: 'DRAFTED', order: { orderCode: 'CO100' } }));
+    client.webList.mockResolvedValue([{ refId: ORDER_ID, transactionId: 'TX8', invNo: '8', publishStatus: 6, raw: {} }]);
+    await expect(issuer.resolveManually('doc-1', { resolution: 'CANCELLED' }, 'admin')).rejects.toThrow('đã được phát hành');
+    expect(lastUpdate(repository)).toMatchObject({ status: 'ISSUED', transactionId: 'TX8' });
+  });
+
+  it('keeps a duplicate draft only when its content matches', async () => {
+    const duplicate = { success: true, errorCode: 'DuplicateRefID', description: null, errors: ['DuplicateRefID'], raw: {} };
+    const same = setup({ issueMode: 'DRAFT' });
+    same.client.insertDrafts.mockResolvedValue(duplicate);
+    same.client.webList.mockImplementation(async () => [
+      { refId: ORDER_ID, transactionId: null, invNo: null, publishStatus: 0, raw: same.client.insertDrafts.mock.calls[0][1][0] },
+    ]);
+    expect((await same.issuer.runTick()).drafted).toBe(1);
+
+    const other = setup({ issueMode: 'DRAFT' });
+    other.client.insertDrafts.mockResolvedValue(duplicate);
+    other.client.webList.mockResolvedValue([
+      { refId: ORDER_ID, transactionId: null, invNo: null, publishStatus: 0, raw: { TotalAmount: 1 } },
+    ]);
+    expect((await other.issuer.runTick()).review).toBe(1);
+    expect(lastUpdate(other.repository)).toMatchObject({ status: 'NEEDS_REVIEW', lastErrorCode: 'DRAFT_CONFLICT' });
+  });
+
+  it('holds a draft whose receiver email exceeds the MISA draft limit', async () => {
+    const { issuer, repository, client } = setup({ issueMode: 'DRAFT' });
+    repository.findOrderForInvoice.mockResolvedValue(
+      orderRow({
+        invoiceRequired: true,
+        invoiceMetadata: {
+          companyName: 'ACME',
+          taxCode: '0101243150',
+          address: 'Hà Nội',
+          invoiceEmail: `${'a'.repeat(45)}@example.com`,
+        },
+      }),
+    );
+    await issuer.runTick();
+    expect(client.insertDrafts).not.toHaveBeenCalled();
+    expect(lastUpdate(repository)).toMatchObject({ status: 'NEEDS_REVIEW', lastErrorCode: 'EMAIL_TOO_LONG' });
+  });
+
+  it('warns once a day when a sold group has invoicing switched off', async () => {
+    const { issuer, repository, alerts } = setup({ lines: { PHONE_CARD: { enabled: false } } });
+    repository.claimPending.mockReset().mockResolvedValue([]);
+    repository.findEligibleOrders.mockResolvedValue([orderRow(), orderRow({ id: 'o2' })]);
+    await issuer.runTick();
+    expect(alerts.alert).toHaveBeenCalledTimes(1);
+    expect(alerts.alert.mock.calls[0][0]).toMatch(/^LINE_DISABLED:/);
   });
 
   it('resuming wakes the invoices held by the pause', async () => {

@@ -405,7 +405,7 @@ export function FinanceEInvoicePanel() {
           <div className="text-sm font-semibold text-slate-800">Đối soát đơn chưa có hóa đơn</div>
           <p className="text-xs text-slate-500">
             Đơn bán lẻ đã thanh toán và đã giao từ {new Date(gaps.since).toLocaleString('vi-VN')}, chưa có
-            hóa đơn nháp hoặc đã phát hành. Chỉ liệt kê, không tự xuất.
+            hóa đơn nháp hoặc đã phát hành, hoặc nháp đã bị xóa trên MISA. Chỉ liệt kê, không tự xuất.
           </p>
           {gaps.total === 0 ? (
             <p className="text-sm text-emerald-800">Không có đơn lệch.</p>
@@ -429,7 +429,11 @@ export function FinanceEInvoicePanel() {
                         <td className="py-2 pr-3">{new Date(row.createdAt).toLocaleString('vi-VN')}</td>
                         <td className="py-2 pr-3 text-right">{vnd(row.customerPaid ?? row.sellAmount)}</td>
                         <td className="py-2 pr-3">
-                          {row.invoiceStatus ? EINVOICE_STATUS_LABELS[row.invoiceStatus] : 'Chưa có'}
+                          {row.invoiceStatus === 'DRAFTED' && row.lastErrorCode === 'DRAFT_MISSING'
+                            ? 'Mất nháp trên MISA'
+                            : row.invoiceStatus
+                              ? EINVOICE_STATUS_LABELS[row.invoiceStatus]
+                              : 'Chưa có'}
                           {row.lastErrorCode && <div className="text-xs text-red-700">{row.lastErrorCode}</div>}
                         </td>
                       </tr>
@@ -542,7 +546,11 @@ export function FinanceEInvoicePanel() {
                     <div className="text-xs text-slate-500">{new Date(doc.order.createdAt).toLocaleString('vi-VN')}</div>
                   </td>
                   <td className="py-2 pr-3">
-                    <Badge tone={STATUS_TONE[doc.status]}>{EINVOICE_STATUS_LABELS[doc.status]}</Badge>
+                    {doc.status === 'DRAFTED' && doc.lastErrorCode === 'DRAFT_MISSING' ? (
+                      <Badge tone="danger">Mất nháp trên MISA</Badge>
+                    ) : (
+                      <Badge tone={STATUS_TONE[doc.status]}>{EINVOICE_STATUS_LABELS[doc.status]}</Badge>
+                    )}
                     {doc.attempts > 0 && <div className="mt-1 text-xs text-slate-500">Lần thử: {doc.attempts}</div>}
                     {taxStatusLabel(doc) && <div className="mt-1 text-xs text-slate-600">{taxStatusLabel(doc)}</div>}
                   </td>

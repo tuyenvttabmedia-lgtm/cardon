@@ -14,6 +14,7 @@ import { generateOrderCode, generateTransactionId } from '../order/entities/orde
 import { mapOrder } from '../order/entities/order.mapper';
 import { OrderRepository } from '../order/repositories/order.repository';
 import { SettingsStoreService } from '../settings/services/settings-store.service';
+import { EsimInvoiceInput, resolveEsimInvoice } from './esim-invoice-input';
 import { buildEsimVndPriceSnapshot } from './esim-order-snapshot';
 import { evaluateEsimSale, esimSaleFlagsFromRuntime } from './esim-policy';
 import { ConfigService } from '@nestjs/config';
@@ -45,7 +46,9 @@ export class EsimTopupCheckoutService {
     parentOrderId: string,
     packageId: string,
     paymentMethodCode: string,
+    invoiceInput?: EsimInvoiceInput,
   ) {
+    const invoice = resolveEsimInvoice(invoiceInput);
     const flags = esimSaleFlagsFromRuntime(
       (key) => this.configService.get(key),
       this.settingsStore.resolveSystemConfig().customerEsimEnabled === true,
@@ -161,8 +164,8 @@ export class EsimTopupCheckoutService {
         userId: user.id,
         guestEmail: user.email?.trim().toLowerCase() || undefined,
         isGuestOrder: false,
-        invoiceRequired: false,
-        invoiceMetadata: {},
+        invoiceRequired: invoice.invoiceRequired,
+        invoiceMetadata: invoice.invoiceMetadata,
         customerNote: `Gia hạn eSIM ${pack.title}`,
         clientTrace: {
           customerId: user.id,

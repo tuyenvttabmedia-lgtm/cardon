@@ -53,7 +53,8 @@ function addressError(value: string): MessageKey | null {
 function invoiceEmailError(value: string): MessageKey | null {
   const email = value.trim();
   if (!email) return 'checkout.invoiceEmailRequired';
-  if (!INVOICE_EMAIL_RE.test(email) || email.length > 255) return 'checkout.invoiceEmailInvalid';
+  if (email.length > 50) return 'checkout.invoiceEmailTooLong';
+  if (!INVOICE_EMAIL_RE.test(email)) return 'checkout.invoiceEmailInvalid';
   return null;
 }
 

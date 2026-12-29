@@ -1,6 +1,7 @@
 import { FulfillmentStatus, OrderPaymentStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { EsimOrderService } from './esim-order.service';
+import { EsimTopupCheckoutService } from './esim-topup-checkout.service';
 import {
   ESIM_REUSE_MIN_REMAINING_MS,
   esimBuyerLockKey,
@@ -149,6 +150,7 @@ describe('EsimOrderService create reuse', () => {
     });
     const createOrderItem = jest.fn().mockResolvedValue({ id: 'item-1' });
     const quoteCreate = jest.fn().mockResolvedValue({});
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
     const service = new EsimOrderService(
       {
         $transaction: (fn: (tx: unknown) => Promise<unknown>) => {
@@ -162,6 +164,7 @@ describe('EsimOrderService create reuse', () => {
               order: {
                 findMany: async () => (store.current ? [store.current] : []),
                 findFirst: async () => store.current,
+                updateMany,
               },
             }),
           );
@@ -216,6 +219,7 @@ describe('EsimOrderService create reuse', () => {
       locks,
       createWithTransaction,
       quoteCreate,
+      updateMany,
     };
   }
 
@@ -235,6 +239,56 @@ describe('EsimOrderService create reuse', () => {
     expect(createWithTransaction).not.toHaveBeenCalled();
     expect(quoteCreate).not.toHaveBeenCalled();
     expect(locks).toEqual(['advisory', 'advisory']);
+  });
+
+  it('applies company invoice details to a reused unpaid order', async () => {
+    const store = { current: { ...waitingOrder, invoiceMetadata: { operationsLocked: false } } };
+    const { service, createWithTransaction, updateMany } = harness(store);
+    const reused = await service.create(
+      {
+        items: [{ variantId: 'variant-1', quantity: 1 }],
+        paymentMethodCode: 'SEPAY',
+        invoiceRequired: true,
+        companyName: 'ACME',
+        taxCode: '0101243150',
+        address: 'Hà Nội',
+        invoiceEmail: 'KT@acme.test',
+      } as never,
+      customer as never,
+    );
+    expect(createWithTransaction).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'order-reuse', paymentStatus: OrderPaymentStatus.WAITING_PAYMENT },
+      data: {
+        invoiceRequired: true,
+        invoiceMetadata: {
+          operationsLocked: false,
+          companyName: 'ACME',
+          taxCode: '0101243150',
+          address: 'Hà Nội',
+          invoiceEmail: 'kt@acme.test',
+        },
+      },
+    });
+    expect(reused.invoiceRequired).toBe(true);
+  });
+
+  it('leaves invoice details of a reused paid order untouched', async () => {
+    const store = { current: { ...waitingOrder, paymentStatus: OrderPaymentStatus.PAID } as unknown as typeof waitingOrder };
+    const { service, updateMany } = harness(store);
+    await service.create(
+      {
+        items: [{ variantId: 'variant-1', quantity: 1 }],
+        paymentMethodCode: 'SEPAY',
+        invoiceRequired: true,
+        companyName: 'ACME',
+        taxCode: '0101243150',
+        address: 'Hà Nội',
+        invoiceEmail: 'kt@acme.test',
+      } as never,
+      customer as never,
+    );
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it('does not reuse another guest order by email alone', async () => {
@@ -330,5 +384,56 @@ describe('EsimOrderService create reuse', () => {
     expect(retry.id).toBe('order-reuse');
     expect(createWithTransaction).not.toHaveBeenCalled();
     expect(quoteCreate).not.toHaveBeenCalled();
+  });
+
+  it('stores company invoice details on an eSIM top-up order', async () => {
+    const createWithTransaction = jest.fn().mockResolvedValue({ id: 'order-reuse' });
+    const method = { methodCode: 'SEPAY', displayName: 'SePay', gatewayCode: 'SEPAY', percentageFee: 0, fixedFee: 0 };
+    const service = new EsimTopupCheckoutService(
+      {
+        order: {
+          findFirst: async () => ({
+            id: 'parent-1',
+            orderItems: [
+              { variantId: 'variant-1', esimProfile: { iccid: '8900' }, esimQuote: { providerId: 'airalo-1' } },
+            ],
+          }),
+        },
+        $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
+          fn({ esimOrderQuote: { create: async () => ({}) }, order: { findFirst: async () => waitingOrder } }),
+      } as never,
+      {
+        createFinancialTransaction: async () => ({ id: 'fin-1' }),
+        createWithTransaction,
+        createOrderItem: async () => ({ id: 'item-1' }),
+      } as never,
+      {
+        resolveSystemConfig: () => ({ customerEsimEnabled: true }),
+        resolveAiraloUsdVndRate: () => 25000,
+        resolveEsimPaymentMethod: () => method,
+        resolvePaymentMethod: () => method,
+      } as never,
+      {
+        get: (key: string) => ({ 'esim.enabled': true, 'esim.providerMode': 'mock', 'esim.liveArm': false })[key],
+      } as never,
+      {
+        listForOrder: async () => ({
+          packages: [{ providerPackageId: 'pack-1', title: '1GB', netPriceVnd: 50000, retailPriceVnd: 100000 }],
+        }),
+      } as never,
+    );
+
+    await service.createCheckout(customer as never, 'parent-1', 'pack-1', 'SEPAY', {
+      invoiceRequired: true,
+      companyName: 'ACME',
+      taxCode: '0101243150',
+      address: 'Hà Nội',
+      invoiceEmail: 'kt@acme.test',
+    });
+
+    expect(createWithTransaction.mock.calls[0][1]).toMatchObject({
+      invoiceRequired: true,
+      invoiceMetadata: { companyName: 'ACME', taxCode: '0101243150', invoiceEmail: 'kt@acme.test' },
+    });
   });
 });

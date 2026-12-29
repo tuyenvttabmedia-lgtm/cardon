@@ -2,6 +2,26 @@ import { MisaInvoiceData } from './misa-invoice.builder';
 
 export type MisaDraftInvoice = Record<string, unknown>;
 
+/** /invoiceweb/insert caps ReceiverEmail at 50 characters. */
+export const MISA_DRAFT_EMAIL_MAX = 50;
+
+function field(row: Record<string, unknown>, name: string): string {
+  const key = name in row ? name : Object.keys(row).find((k) => k.toLowerCase() === name.toLowerCase());
+  const value = key ? row[key] : undefined;
+  return value == null ? '' : String(value).trim();
+}
+
+/** True when a draft already stored on MISA carries the same buyer, date and amount. */
+export function sameDraftContent(stored: Record<string, unknown>, next: MisaDraftInvoice): boolean {
+  const text = (name: string) => field(stored, name).toLowerCase() === field(next, name).toLowerCase();
+  return (
+    Math.round(Number(field(stored, 'TotalAmount'))) === Math.round(Number(field(next, 'TotalAmount'))) &&
+    Math.round(Number(field(stored, 'TotalVATAmount'))) === Math.round(Number(field(next, 'TotalVATAmount'))) &&
+    field(stored, 'InvDate').slice(0, 10) === field(next, 'InvDate').slice(0, 10) &&
+    ['AccountObjectTaxCode', 'AccountObjectName', 'AccountObjectAddress', 'ContactName', 'ReceiverEmail'].every(text)
+  );
+}
+
 /** "8%" → 8, "KCT" / "KKKNT" (no VAT) → 0. */
 export function vatRateFromName(name: string): number {
   const match = /^(\d+(?:[.,]\d+)?)\s*%?$/.exec(name.trim());

@@ -193,7 +193,7 @@ export class CorrectEInvoiceDto {
 
   @ValidateIf((dto: CorrectEInvoiceDto) => dto.buyerKind === 'company')
   @IsEmail()
-  @MaxLength(255)
+  @MaxLength(50, { message: 'Email nhận hóa đơn tối đa 50 ký tự' })
   invoiceEmail?: string;
 
   /** yyyy-MM-dd override; empty string returns to the delivery date. */

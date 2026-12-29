@@ -6,6 +6,7 @@ import {
   OrderChannel,
   OrderPaymentStatus,
   Prisma,
+  RefundRequestStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
 import { EXCLUDE_ADMIN_TEST_ORDERS } from '../../order/entities/commercial-order.where';
@@ -90,6 +91,8 @@ const FINISHED_INVOICE_STATUSES: EInvoiceDocumentStatus[] = [
 export const RESOLVED_MANUAL = 'MANUAL_HANDLED';
 export const RESOLVED_CANCELLED = 'CANCELLED_BY_ADMIN';
 export const RESOLVED_CODES = [RESOLVED_MANUAL, RESOLVED_CANCELLED];
+/** A DRAFTED document whose draft is no longer on MISA. */
+export const DRAFT_MISSING = 'DRAFT_MISSING';
 const LEASE_KEY = 'state.einvoice.lease';
 
 /** Paid + delivered retail orders whose invoice is missing or not yet drafted/issued. */
@@ -112,6 +115,7 @@ export function gapOrderWhere(since: Date): Prisma.OrderWhereInput {
               OR: [{ lastErrorCode: null }, { lastErrorCode: { notIn: RESOLVED_CODES } }],
             },
           },
+          { einvoiceDocument: { status: EInvoiceDocumentStatus.DRAFTED, lastErrorCode: DRAFT_MISSING } },
         ],
       },
     ],
@@ -337,10 +341,15 @@ export class EInvoiceRepository {
     return this.prisma.eInvoiceDocument.findMany({
       where: {
         status: { in: FINISHED_INVOICE_STATUSES },
-        order: { paymentStatus: OrderPaymentStatus.REFUNDED },
+        order: {
+          OR: [
+            { paymentStatus: OrderPaymentStatus.REFUNDED },
+            { refundRequests: { some: { status: RefundRequestStatus.SUCCEEDED } } },
+          ],
+        },
         OR: [{ lastErrorCode: null }, { lastErrorCode: { not: 'ORDER_REFUNDED' } }],
       },
-      include: { order: { select: { orderCode: true } } },
+      include: { order: { select: { orderCode: true, paymentStatus: true } } },
       take: limit,
     });
   }

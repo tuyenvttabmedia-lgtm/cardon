@@ -138,14 +138,23 @@ export function parsePublishResponse(body: unknown): MisaPublishResult {
 
 export function parseDraftResponse(body: unknown): MisaDraftResult {
   const rawErrors = pickField(body, 'Errors') ?? pickField(body, 'Error');
-  const errors = Array.isArray(rawErrors)
-    ? rawErrors.map((e) => (typeof e === 'string' ? e : JSON.stringify(e)))
-    : typeof rawErrors === 'string' && rawErrors.trim()
-      ? [rawErrors.trim()]
-      : [];
+  // /invoiceweb/insert reports per-invoice failures as a JSON string: [{"RefID":…,"ErrorMessage":"DuplicateRefID"}].
+  const itemErrors = parseMaybeJsonArray(rawErrors)
+    .filter((e) => e && typeof e === 'object')
+    .map((e) => str(pickField(e, 'ErrorMessage')) ?? str(pickField(e, 'ErrorCode')))
+    .filter((e): e is string => e !== null);
+  const errors =
+    itemErrors.length > 0
+      ? itemErrors
+      : Array.isArray(rawErrors)
+        ? rawErrors.map((e) => (typeof e === 'string' ? e : JSON.stringify(e)))
+        : typeof rawErrors === 'string' && rawErrors.trim()
+          ? [rawErrors.trim()]
+          : [];
+  const itemCode = itemErrors.find((e) => /^[A-Za-z][A-Za-z0-9_]*$/.test(e)) ?? null;
   return {
     success: pickField(body, 'Success') === true,
-    errorCode: errorCodeOf(pickField(body, 'ErrorCode')),
+    errorCode: errorCodeOf(pickField(body, 'ErrorCode')) ?? itemCode,
     description: descriptionOf(body),
     errors,
     raw: body,
@@ -224,6 +233,19 @@ export function describeShape(value: unknown): string {
 
 /** meInvoice web PublishStatus: 4 waiting for tax code, 6 code granted, 7 code refused. */
 const WEB_PUBLISHED_STATUSES = new Set([4, 6, 7]);
+
+function isEmptyList(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length === 0;
+  return typeof value === 'string' && /^(\[\s*\])?$/.test(value.trim());
+}
+
+/** Normalizes a published meInvoice web row, or returns null while it is still a draft. */
+export function asWebPublished(row: MisaStatusItem): MisaStatusItem | null {
+  if (!WEB_PUBLISHED_STATUSES.has(row.publishStatus ?? -1) || !row.transactionId || !/^\d+$/.test(row.invNo ?? '')) {
+    return null;
+  }
+  return { ...row, publishStatus: 1, sendTaxStatus: num(pickField(row.raw, 'SendToTaxStatus')) };
+}
 
 function vietnamYear(now: Date = new Date()): number {
   return new Date(now.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear();
@@ -455,8 +477,8 @@ export class MisaMeinvoiceClient {
     return parseStatusResponse(body);
   }
 
-  /** Published invoices created from meInvoice web drafts, looked up by RefID. */
-  async webPublished(settings: ResolvedEInvoiceSettings, refIds: string[]): Promise<MisaStatusItem[]> {
+  /** Invoices (drafts included) present on the meInvoice web app, looked up by RefID. */
+  async webList(settings: ResolvedEInvoiceSettings, refIds: string[]): Promise<MisaStatusItem[]> {
     const flags = seriesFlags(settings.invSeries);
     const body = await this.authorized(settings, 'POST', '/invoiceweb/getlist', {
       query: { invoiceWithCode: String(flags.invoiceWithCode) },
@@ -465,15 +487,13 @@ export class MisaMeinvoiceClient {
       web: true,
     });
     this.assertSuccess(body);
-    return parseStatusResponse(body)
-      .filter(
-        (row) => WEB_PUBLISHED_STATUSES.has(row.publishStatus ?? -1) && row.transactionId && /^\d+$/.test(row.invNo ?? ''),
-      )
-      .map((row) => ({
-        ...row,
-        publishStatus: 1,
-        sendTaxStatus: num(pickField(row.raw, 'SendToTaxStatus')),
-      }));
+    const data = pickField(body, 'Data');
+    const rows = parseStatusResponse(body);
+    // An unreadable payload must not be mistaken for deleted drafts.
+    if (rows.length === 0 && data != null && !isEmptyList(data)) {
+      throw new MisaApiError('INVALID_RESPONSE', 'MISA trả danh sách hóa đơn nháp không đọc được');
+    }
+    return rows.filter((row) => pickField(row.raw, 'IsInvoiceDeleted') !== true);
   }
 
   async downloadPdf(settings: ResolvedEInvoiceSettings, transactionId: string): Promise<Buffer> {

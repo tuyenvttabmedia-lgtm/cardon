@@ -10,7 +10,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { IsString, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { Request } from 'express';
 import { extractClientCountryCode } from '../../common/utils/request-client.util';
 import { resolveRetailMarket } from '../product/entities/retail-market';
@@ -32,6 +32,30 @@ class EsimTopupCheckoutDto {
   @IsString()
   @MinLength(1)
   paymentMethodCode!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  invoiceRequired?: boolean;
+
+  @ValidateIf((dto: EsimTopupCheckoutDto) => dto.invoiceRequired === true)
+  @IsString()
+  @MaxLength(255)
+  companyName?: string;
+
+  @ValidateIf((dto: EsimTopupCheckoutDto) => dto.invoiceRequired === true)
+  @IsString()
+  @MaxLength(64)
+  taxCode?: string;
+
+  @ValidateIf((dto: EsimTopupCheckoutDto) => dto.invoiceRequired === true)
+  @IsString()
+  @MaxLength(512)
+  address?: string;
+
+  @ValidateIf((dto: EsimTopupCheckoutDto) => dto.invoiceRequired === true)
+  @IsEmail()
+  @MaxLength(50, { message: 'Email nhận hóa đơn tối đa 50 ký tự' })
+  invoiceEmail?: string;
 }
 
 @Controller('esim')
@@ -125,6 +149,6 @@ export class EsimController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
     @Body() dto: EsimTopupCheckoutDto,
   ) {
-    return this.topupCheckout.createCheckout(user, orderId, dto.packageId, dto.paymentMethodCode);
+    return this.topupCheckout.createCheckout(user, orderId, dto.packageId, dto.paymentMethodCode, dto);
   }
 }

@@ -79,7 +79,7 @@ export class CreateOrderDto {
   /** Company e-invoice: email MISA should send the PDF to (may differ from account email). */
   @ValidateIf((dto: CreateOrderDto) => dto.invoiceRequired === true)
   @IsEmail()
-  @MaxLength(255)
+  @MaxLength(50, { message: 'Email nhận hóa đơn tối đa 50 ký tự' })
   invoiceEmail?: string;
 
   @IsOptional()
