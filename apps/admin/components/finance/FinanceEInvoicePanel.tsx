@@ -162,45 +162,47 @@ export function FinanceEInvoicePanel() {
         </div>
       </Card>
 
-      <Card className="space-y-3">
-        <div className="text-sm font-semibold text-slate-800">Đối soát đơn chưa có hóa đơn</div>
-        <p className="text-xs text-slate-500">
-          Đơn bán lẻ đã thanh toán và đã giao từ {gaps ? new Date(gaps.since).toLocaleString('vi-VN') : '…'}, chưa có
-          hóa đơn nháp hoặc đã phát hành. Chỉ liệt kê, không tự xuất.
-        </p>
-        {!gaps || gaps.total === 0 ? (
-          <p className="text-sm text-emerald-800">Không có đơn lệch.</p>
-        ) : (
-          <div className="space-y-2">
-            <p className="text-sm text-amber-900">{gaps.total} đơn cần xem.</p>
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead className="text-left text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="py-2 pr-3">Đơn hàng</th>
-                    <th className="py-2 pr-3">Ngày tạo</th>
-                    <th className="py-2 pr-3 text-right">Khách trả</th>
-                    <th className="py-2 pr-3">Hóa đơn</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {gaps.items.map((row) => (
-                    <tr key={row.orderId} className="border-t border-slate-100">
-                      <td className="py-2 pr-3 font-mono text-xs">{row.orderCode}</td>
-                      <td className="py-2 pr-3">{new Date(row.createdAt).toLocaleString('vi-VN')}</td>
-                      <td className="py-2 pr-3 text-right">{vnd(row.customerPaid ?? row.sellAmount)}</td>
-                      <td className="py-2 pr-3">
-                        {row.invoiceStatus ? EINVOICE_STATUS_LABELS[row.invoiceStatus] : 'Chưa có'}
-                        {row.lastErrorCode && <div className="text-xs text-red-700">{row.lastErrorCode}</div>}
-                      </td>
+      {summary?.enabled && gaps?.since && (
+        <Card className="space-y-3">
+          <div className="text-sm font-semibold text-slate-800">Đối soát đơn chưa có hóa đơn</div>
+          <p className="text-xs text-slate-500">
+            Đơn bán lẻ đã thanh toán và đã giao từ {new Date(gaps.since).toLocaleString('vi-VN')}, chưa có
+            hóa đơn nháp hoặc đã phát hành. Chỉ liệt kê, không tự xuất.
+          </p>
+          {gaps.total === 0 ? (
+            <p className="text-sm text-emerald-800">Không có đơn lệch.</p>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-amber-900">{gaps.total} đơn cần xem.</p>
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead className="text-left text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-3">Đơn hàng</th>
+                      <th className="py-2 pr-3">Ngày tạo</th>
+                      <th className="py-2 pr-3 text-right">Khách trả</th>
+                      <th className="py-2 pr-3">Hóa đơn</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {gaps.items.map((row) => (
+                      <tr key={row.orderId} className="border-t border-slate-100">
+                        <td className="py-2 pr-3 font-mono text-xs">{row.orderCode}</td>
+                        <td className="py-2 pr-3">{new Date(row.createdAt).toLocaleString('vi-VN')}</td>
+                        <td className="py-2 pr-3 text-right">{vnd(row.customerPaid ?? row.sellAmount)}</td>
+                        <td className="py-2 pr-3">
+                          {row.invoiceStatus ? EINVOICE_STATUS_LABELS[row.invoiceStatus] : 'Chưa có'}
+                          {row.lastErrorCode && <div className="text-xs text-red-700">{row.lastErrorCode}</div>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        )}
-      </Card>
+          )}
+        </Card>
+      )}
 
       <Card className="space-y-3">
         <div className="text-sm font-semibold text-slate-800">Xem trước / xuất thủ công theo mã đơn</div>

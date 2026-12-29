@@ -387,6 +387,21 @@ describe('EInvoiceIssuerService', () => {
     expect(client.insertDrafts).not.toHaveBeenCalled();
   });
 
+  it('does not reconcile gaps while auto-issue is off', async () => {
+    const { issuer, repository } = setup({ enabled: false });
+    await expect(issuer.listGaps()).resolves.toEqual({ since: null, total: 0, items: [] });
+    expect(repository.countGapOrders).not.toHaveBeenCalled();
+    expect(repository.findGapOrders).not.toHaveBeenCalled();
+  });
+
+  it('reconciles gaps from the auto-issue start date when enabled', async () => {
+    const { issuer, repository } = setup();
+    repository.countGapOrders.mockResolvedValue(0);
+    repository.findGapOrders.mockResolvedValue([]);
+    await expect(issuer.listGaps()).resolves.toEqual({ since: '2026-12-01T00:00:00.000Z', total: 0, items: [] });
+    expect(repository.countGapOrders).toHaveBeenCalledWith(new Date('2026-12-01T00:00:00Z'));
+  });
+
   it('end-of-day digest alerts when paid orders still lack a finished invoice', async () => {
     const { issuer, repository, alerts, settingsService } = setup();
     repository.countGapOrders.mockResolvedValue(2);

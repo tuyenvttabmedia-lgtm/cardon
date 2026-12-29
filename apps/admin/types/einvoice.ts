@@ -105,7 +105,7 @@ export interface EInvoiceGap {
 }
 
 export interface EInvoiceGapList {
-  since: string;
+  since: string | null;
   total: number;
   items: EInvoiceGap[];
 }
