@@ -5,6 +5,7 @@
  * Prefer `resolveVatRatePctForLine` (e-invoice settings + InvDate) over static
  * `vatRateForLine` / `VAT_RATE_BY_LINE` when building admin packs.
  */
+import { ESALE_GOODS_NAMES, ESALE_GOODS_NAME_PATTERNS } from './esale-goods-names';
 
 import {
   DEFAULT_EINVOICE_LINES,
@@ -167,34 +168,21 @@ function formatFaceAmount(faceValue: number): string {
 }
 
 /**
- * Goods name on VAT packs, matching confirmed eSale invoice wording.
- * Face amount only changes across denominations of the same brand.
- * Brands / topup SKUs without a confirmed sample keep the catalog variant name.
+ * Goods name on VAT packs and e-invoices, matching the eSale input-invoice list.
+ * Listed denominations use the supplier wording verbatim; other denominations of a
+ * known brand follow that brand's pattern. Unknown brands keep the catalog variant name.
  */
 export function esaleInvoiceGoodsName(input: {
   productSlug: string;
   faceValue: number;
   fallbackName: string;
 }): string {
-  const face = formatFaceAmount(input.faceValue);
-  switch (input.productSlug.trim().toLowerCase()) {
-    case 'viettel-card':
-      return `Mã thẻ Viettel ${face}VND`;
-    case 'vinaphone':
-      return `Mã thẻ Vinaphone ${face}VND`;
-    case 'mobifone':
-      return `Mã thẻ Mobifone ${face}VND`;
-    case 'vietnamobile':
-      return `Mã thẻ Vietnamobile ${face}VND`;
-    case 'zing-card':
-      return `Mã thẻ Zing ${face}VND`;
-    case 'gosu-card':
-      return `Thẻ Gosu ${face}`;
-    case 'garena-card':
-      return `Mã thẻ Garena ${face}VND`;
-    default:
-      return input.fallbackName;
-  }
+  const slug = input.productSlug.trim().toLowerCase();
+  const listed = ESALE_GOODS_NAMES[slug]?.[Math.round(input.faceValue)];
+  if (listed) return listed;
+  const pattern = ESALE_GOODS_NAME_PATTERNS[slug];
+  if (pattern) return pattern.replace('{face}', formatFaceAmount(input.faceValue));
+  return input.fallbackName;
 }
 
 const VND_DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'] as const;

@@ -113,7 +113,7 @@ describe('vat-invoice.engine', () => {
     expect(line.amountExclVat + line.vatAmount).toBe(196_000);
   });
 
-  it('uses confirmed eSale goods names for phone/game cards; face only changes', () => {
+  it('uses eSale input-invoice goods names for phone/game cards', () => {
     expect(
       esaleInvoiceGoodsName({
         productSlug: 'viettel-card',
@@ -162,7 +162,7 @@ describe('vat-invoice.engine', () => {
         faceValue: 1_000_000,
         fallbackName: 'Zing 1tr',
       }),
-    ).toBe('Mã thẻ Zing 1.000.000VND');
+    ).toBe('Mã thẻ Zing 1000.000VND');
     expect(
       esaleInvoiceGoodsName({
         productSlug: 'gosu-card',
@@ -190,7 +190,7 @@ describe('vat-invoice.engine', () => {
         faceValue: 100_000,
         fallbackName: 'Soha 100k',
       }),
-    ).toBe('Soha 100k');
+    ).toBe('Mã thẻ SohaCoin 100.000VND');
     expect(
       esaleInvoiceGoodsName({
         productSlug: 'vinaphone-topup',
@@ -198,6 +198,24 @@ describe('vat-invoice.engine', () => {
         fallbackName: 'PopupVina 500k',
       }),
     ).toBe('PopupVina 500k');
+  });
+
+  it.each([
+    ['appota-card', 20_000, 'Mã thẻ Appota 20.000VND'],
+    ['funcard', 10_000, 'Mã thẻ điện tử Funcard 10.000VND'],
+    ['gosu-card', 20_000, 'Thẻ Gosu 20.000'],
+    ['gosu-card', 1_000_000, 'Thẻ Gosu 1000.000'],
+    ['kul-card', 500_000, 'Thẻ KUL 500.000'],
+    ['kul-card', 2_000_000, 'Thẻ KUL 2000.000'],
+    ['scoin', 1_000_000, 'Mã thẻ Scoin 1000.000VND'],
+    ['vcoin-card', 500_000, 'Mã thẻ VTC 500.000VND'],
+    ['vcoin-card', 1_000_000, 'Mã thẻ VTC 1.000.000 VND'],
+    ['viettel-card', 1_000_000, 'Mã thẻ Viettel 1.000.000VND'],
+    ['appota-card', 500_000, 'Mã thẻ Appota 500.000VND'],
+    ['funcard', 1_000_000, 'Mã thẻ điện tử Funcard 1.000.000VND'],
+    ['vietnamobile', 10_000, 'Mã thẻ Vietnamobile 10.000VND'],
+  ])('names %s %d as %s', (productSlug, faceValue, expected) => {
+    expect(esaleInvoiceGoodsName({ productSlug, faceValue, fallbackName: 'fallback' })).toBe(expected);
   });
 
   it('retail invoice line matches the e-invoice rounding', () => {
