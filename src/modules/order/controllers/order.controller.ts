@@ -139,7 +139,7 @@ export class OrderController {
     if (user) {
       return this.orderDeliveryService.getCustomerDelivery(id, user.id);
     }
-    if (!email?.trim()) {
+    if (typeof email !== 'string' || !email.trim() || email.length > 255) {
       return this.orderService.requireGuestEmailForDelivery();
     }
     return this.orderDeliveryService.revealGuestDeliveryById(id, email.trim());
