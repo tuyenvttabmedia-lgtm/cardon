@@ -3,20 +3,6 @@ import { blogPostPath } from '@/lib/routes';
 
 export type GuideLink = { href: string; label: string };
 
-/** Evergreen pillars prioritized for home + hub internal links (GSC crawled-not-indexed batch). */
-export const SEO_PILLAR_SLUGS = [
-  'nap-game-bang-ma-the-hay-nap-truc-tiep',
-  'mua-the-garena-online-nhanh-tien-va-an-toan',
-  'mua-the-zing-online-nhanh-tien-va-de-kiem-tra',
-  'chon-menh-gia-the-game-bao-nhieu-la-vua-du',
-  'cach-tranh-lua-dao-khi-mua-the-game-online',
-  'mua-the-viettel-khong-can-ra-cua-hang',
-  'cach-kiem-tra-so-dien-thoai-thuoc-nha-mang-nao',
-  'nap-tien-dien-thoai-online-co-an-toan-khong',
-  'nap-tien-cho-thue-bao-vinaphone-trong-vai-phut',
-  'ma-the-va-so-serial-khac-nhau-the-nao',
-] as const;
-
 export const HUB_GUIDE_LINKS: Record<string, GuideLink[]> = {
   [CARD_GAME_PATH]: [
     {
@@ -126,30 +112,4 @@ export function articleHubCtaForCategory(categorySlug: string | null | undefined
     hubLabel: 'Mua thẻ trên CardOn',
     related: HUB_GUIDE_LINKS['/']!.slice(0, 3),
   };
-}
-
-/** Prefer evergreen pillars, then fill with latest (skip promo-heavy when possible). */
-export function mixHomeNewsPosts<T extends { slug: string; categorySlug?: string | null }>(
-  latest: T[],
-  pillars: T[],
-  limit = 8,
-): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const p of pillars) {
-    if (out.length >= Math.min(4, limit)) break;
-    if (seen.has(p.slug)) continue;
-    seen.add(p.slug);
-    out.push(p);
-  }
-  const nonPromo = latest.filter((p) => (p.categorySlug ?? '') !== 'khuyen-mai');
-  for (const pool of [nonPromo, latest]) {
-    for (const p of pool) {
-      if (out.length >= limit) break;
-      if (seen.has(p.slug)) continue;
-      seen.add(p.slug);
-      out.push(p);
-    }
-  }
-  return out.slice(0, limit);
 }
