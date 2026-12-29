@@ -29,12 +29,33 @@ export function resolveEInvoiceLine(
  * không dùng “hôm nay lúc cron chạy” nếu đơn giao hôm trước.
  */
 export function resolveInvoiceDate(row: EInvoiceOrderRow, now: Date = new Date()): string {
-  const deliveredAt = row.orderEvents[0]?.createdAt ?? row.updatedAt ?? row.createdAt;
+  const override = String(readInvoiceMetadata(row).einvoiceDateOverride ?? '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(override)) return override;
+  const events = [...row.orderEvents].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  // ORDER_DELIVERED is also written when the delivery email is resent, so prefer fulfillment events.
+  const fulfilled = events.filter((e) => e.eventType !== 'ORDER_DELIVERED');
+  const delivered = fulfilled[fulfilled.length - 1] ?? events[0];
+  const deliveredAt = delivered?.createdAt ?? row.updatedAt ?? row.createdAt;
   return vietnamInvoiceDate(deliveredAt ?? now);
 }
 
-function readInvoiceMetadata(row: EInvoiceOrderRow): Record<string, unknown> {
-  return (row.invoiceMetadata ?? {}) as Record<string, unknown>;
+export function readInvoiceMetadata(row: Pick<EInvoiceOrderRow, 'invoiceMetadata'>): Record<string, unknown> {
+  const meta = row.invoiceMetadata;
+  return meta && typeof meta === 'object' && !Array.isArray(meta) ? (meta as Record<string, unknown>) : {};
+}
+
+function esimTopupName(row: EInvoiceOrderRow): string | null {
+  const trace = (row.clientTrace ?? {}) as Record<string, unknown>;
+  if (trace.esimLane !== 'topup') return null;
+  const title = String(trace.packageTitle ?? '').trim();
+  return title ? `Gia hạn eSIM - ${title}` : 'Gia hạn eSIM';
+}
+
+function esimTopupCode(row: EInvoiceOrderRow): string | null {
+  const trace = (row.clientTrace ?? {}) as Record<string, unknown>;
+  if (trace.esimLane !== 'topup') return null;
+  const id = String(trace.packageId ?? '').trim();
+  return id ? `ESIM_TOPUP_${id}` : null;
 }
 
 function readCompanyBuyer(row: EInvoiceOrderRow): EInvoiceBuyerInput {
@@ -78,12 +99,23 @@ export function mapOrderToInvoiceInput(
     );
   }
   // HĐ GTGT khớp số khách thực trả (customerPaid). Phân bổ theo tỉ lệ tiền hàng.
-  const orderSell = Number(row.sellAmount) || 0;
-  const orderPaid = Number(row.customerPaid) || 0;
+  const lineSellOf = (item: EInvoiceOrderRow['orderItems'][number]) => {
+    const storedTotal = Number(item.totalAmount ?? 0);
+    return storedTotal > 0 ? storedTotal : Number(item.unitPrice) * item.quantity;
+  };
+  // Admin-approved reallocation when the stored line totals do not add up to the order amount.
+  const reallocate = readInvoiceMetadata(row).einvoiceReallocate === true;
+  const orderSell = reallocate
+    ? row.orderItems.reduce((acc, item) => acc + lineSellOf(item), 0)
+    : Number(row.sellAmount) || 0;
+  const orderPaid = reallocate ? expectedInvoiceAmount(row) : Number(row.customerPaid) || 0;
   const scale =
-    orderSell > 0 && orderPaid > 0 && Math.abs(orderPaid - orderSell) >= 1
+    orderSell > 0 && orderPaid > 0 && (reallocate || Math.abs(orderPaid - orderSell) >= 1)
       ? orderPaid / orderSell
       : 1;
+
+  const topupName = esimTopupName(row);
+  const topupCode = esimTopupCode(row);
 
   const items = row.orderItems.map((item) => {
     const line = resolveEInvoiceLine(item.variant.type, item.variant.product.homeService);
@@ -97,27 +129,32 @@ export function mapOrderToInvoiceInput(
       throw new EInvoiceSkipError('SANDBOX_ORDER', 'Đơn eSIM sandbox (MOCK) — không xuất hóa đơn');
     }
     const unitSell = Number(item.unitPrice);
-    const unitPriceInclVat = Math.round(unitSell * scale);
+    const lineSell = lineSellOf(item);
+    const lineTotalInclVat = Math.round(lineSell * scale);
+    const unitPriceInclVat = reallocate
+      ? Math.max(1, Math.round(lineTotalInclVat / Math.max(1, item.quantity)))
+      : Math.round(unitSell * scale);
     return {
       line,
-      sku: item.variant.sku,
+      sku: line === 'ESIM' && topupCode ? topupCode : item.variant.sku,
       productSlug: item.variant.product.slug,
       productName: item.variant.product.name,
       variantName: item.variant.name,
       faceValue: Number(item.variant.faceValue),
       unitPriceInclVat,
       quantity: item.quantity,
+      lineTotalInclVat,
+      ...(line === 'ESIM' && topupName ? { goodsNameOverride: topupName } : {}),
     };
   });
 
   // Fix VND rounding drift so Σ line totals === customerPaid when scaled.
   if (scale !== 1 && items.length > 0 && orderPaid > 0) {
-    const sum = items.reduce((acc, item) => acc + item.unitPriceInclVat * item.quantity, 0);
-    const drift = orderPaid - sum;
-    if (drift !== 0) {
+    const sum = items.reduce((acc, item) => acc + item.lineTotalInclVat, 0);
+    const drift = Math.round(orderPaid) - sum;
+    if (drift !== 0 && Math.abs(drift) <= items.length) {
       const last = items[items.length - 1];
-      const qty = Math.max(1, last.quantity);
-      last.unitPriceInclVat = Math.max(0, last.unitPriceInclVat + Math.round(drift / qty));
+      last.lineTotalInclVat = Math.max(0, last.lineTotalInclVat + drift);
     }
   }
 
@@ -128,7 +165,7 @@ export function mapOrderToInvoiceInput(
   return {
     orderId: row.id,
     orderCode: row.orderCode,
-    receiverEmail: resolveReceiverEmail(row),
+    receiverEmail: row.invoiceRequired ? resolveReceiverEmail(row) : null,
     buyer,
     items,
   };

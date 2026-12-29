@@ -1,7 +1,9 @@
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsEmail,
   IsIn,
+  IsISO8601,
   IsInt,
   IsOptional,
   IsString,
@@ -9,6 +11,7 @@ import {
   MaxLength,
   Min,
   Max,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { EInvoiceDocumentStatus } from '@prisma/client';
@@ -113,6 +116,16 @@ export class UpdateEInvoiceSettingsDto {
   sendEmail?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  showOrderCode?: boolean;
+
+  /** ISO timestamp of the cut-over. Empty string clears it while auto-issue is off. */
+  @IsOptional()
+  @ValidateIf((dto: UpdateEInvoiceSettingsDto) => dto.startFrom !== '')
+  @IsISO8601()
+  startFrom?: string;
+
+  @IsOptional()
   @IsString()
   @MaxLength(255)
   buyerFullName?: string;
@@ -156,6 +169,57 @@ export class PreviewEInvoiceDto {
   @IsString()
   @MaxLength(64)
   orderCode!: string;
+}
+
+export class CorrectEInvoiceDto {
+  @IsOptional()
+  @IsIn(['consumer', 'company'])
+  buyerKind?: 'consumer' | 'company';
+
+  @ValidateIf((dto: CorrectEInvoiceDto) => dto.buyerKind === 'company')
+  @IsString()
+  @MaxLength(255)
+  companyName?: string;
+
+  @ValidateIf((dto: CorrectEInvoiceDto) => dto.buyerKind === 'company')
+  @IsString()
+  @MaxLength(64)
+  taxCode?: string;
+
+  @ValidateIf((dto: CorrectEInvoiceDto) => dto.buyerKind === 'company')
+  @IsString()
+  @MaxLength(400)
+  address?: string;
+
+  @ValidateIf((dto: CorrectEInvoiceDto) => dto.buyerKind === 'company')
+  @IsEmail()
+  @MaxLength(255)
+  invoiceEmail?: string;
+
+  /** yyyy-MM-dd override; empty string returns to the delivery date. */
+  @IsOptional()
+  @Matches(/^(\d{4}-\d{2}-\d{2})?$/, { message: 'invDate phải dạng yyyy-MM-dd' })
+  invDate?: string;
+
+  /** Spreads the amount the customer paid across the goods lines. */
+  @IsOptional()
+  @IsBoolean()
+  reallocate?: boolean;
+}
+
+export class ResolveEInvoiceDto {
+  @IsIn(['MANUAL_HANDLED', 'CANCELLED'])
+  resolution!: 'MANUAL_HANDLED' | 'CANCELLED';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  invNo?: string;
 }
 
 export class TestDraftFlowDto {

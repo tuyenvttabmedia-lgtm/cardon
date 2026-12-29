@@ -12,15 +12,20 @@ import {
   ResolvedEInvoiceSettings,
   missingCredentialFields,
   missingPublishFields,
+  sameSeriesTemplate,
 } from '../entities/einvoice-settings';
 import {
   expectedInvoiceAmount,
   invoiceAmountDiffers,
   mapOrderToInvoiceInput,
+  readInvoiceMetadata,
   resolveInvoiceDate,
 } from '../entities/einvoice-order.mapper';
+import { isValidVnTaxCode, normalizeTaxCode } from '../entities/tax-code.util';
+import { CorrectEInvoiceDto, ResolveEInvoiceDto, UpdateEInvoiceSettingsDto } from '../dto/einvoice.dto';
 import {
   EINVOICE_MAX_ATTEMPTS,
+  INVOICE_DATE_ERRORS,
   blockingHint,
   classifyMisaError,
   einvoiceBackoffMs,
@@ -34,8 +39,20 @@ import {
   vietnamInvoiceDate,
 } from '../entities/misa-invoice.builder';
 import { toMisaDraftInvoice } from '../entities/misa-draft.builder';
-import { MisaApiError, MisaMeinvoiceClient, MisaPublishItemResult } from '../providers/misa-meinvoice.client';
-import { EInvoiceOrderRow, EInvoiceRepository } from '../repositories/einvoice.repository';
+import {
+  MisaApiError,
+  MisaMeinvoiceClient,
+  MisaPublishItemResult,
+  MisaStatusItem,
+  pickField,
+} from '../providers/misa-meinvoice.client';
+import {
+  EInvoiceOrderRow,
+  EInvoiceRepository,
+  RESOLVED_CANCELLED,
+  RESOLVED_CODES,
+  RESOLVED_MANUAL,
+} from '../repositories/einvoice.repository';
 import { EInvoiceAlertService } from './einvoice-alert.service';
 import { EInvoiceSettingsService } from './einvoice-settings.service';
 
@@ -48,9 +65,22 @@ const STALE_PUBLISHING_MS = 5 * 60 * 1000;
 const BLOCKING_PAUSE_MS = 30 * 60 * 1000;
 const GAP_LIST_LIMIT = 100;
 const GAP_DIGEST_HOUR_VN = 20;
+const LEASE_TTL_MS = 10 * 60 * 1000;
+const MONITOR_INTERVAL_MS = 10 * 60 * 1000;
+const MONITOR_BATCH = 30;
+const TAX_CHECK_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+const TAX_ACCEPTED = 2;
+const TAX_REJECTED = new Set([3, 4]);
+/** Skips that are expected by configuration and need no alert. */
+const QUIET_SKIP_CODES = new Set(['LINE_DISABLED', 'SANDBOX_ORDER']);
+const EDITABLE_STATUSES: EInvoiceDocumentStatus[] = [
+  EInvoiceDocumentStatus.NEEDS_REVIEW,
+  EInvoiceDocumentStatus.SKIPPED,
+  EInvoiceDocumentStatus.DRY_RUN,
+];
 
 export interface EInvoiceTickResult {
-  state: 'disabled' | 'no_start' | 'paused' | 'missing_credentials' | 'dry_run' | 'ran';
+  state: 'disabled' | 'no_start' | 'scheduled' | 'busy' | 'paused' | 'missing_credentials' | 'dry_run' | 'ran';
   created: number;
   issued: number;
   /** Invoices pushed to MISA as drafts (draft mode only). */
@@ -99,6 +129,7 @@ export class EInvoiceIssuerService {
   private readonly logger = new Logger(EInvoiceIssuerService.name);
   /** Serializes cron ticks and manual actions inside one process (MISA wants sequential calls per series). */
   private chain: Promise<unknown> = Promise.resolve();
+  private lastMonitorAt = 0;
 
   constructor(
     private readonly repository: EInvoiceRepository,
@@ -107,12 +138,22 @@ export class EInvoiceIssuerService {
     private readonly alerts: EInvoiceAlertService,
   ) {}
 
+  async updateSettings(adminId: string, dto: UpdateEInvoiceSettingsDto) {
+    const before = (await this.settingsService.resolve()).startFrom;
+    const view = await this.settingsService.update(adminId, dto);
+    if (view.startFrom && (!before || Date.parse(view.startFrom) > Date.parse(before))) {
+      await this.repository.holdBeforeStart(new Date(view.startFrom));
+    }
+    return view;
+  }
+
   getPauseState() {
     return this.settingsService.getPause();
   }
 
   async resume() {
     await this.settingsService.clearPause();
+    await this.repository.wakePending();
     return this.settingsService.getPause();
   }
 
@@ -126,8 +167,42 @@ export class EInvoiceIssuerService {
     return run;
   }
 
+  private async withLease<T>(fn: () => Promise<T>, onBusy: () => T): Promise<T> {
+    const owner = randomUUID();
+    if (!(await this.repository.acquireLease(owner, LEASE_TTL_MS))) return onBusy();
+    const heartbeat = setInterval(() => {
+      void this.repository.acquireLease(owner, LEASE_TTL_MS).catch(() => undefined);
+    }, LEASE_TTL_MS / 3);
+    heartbeat.unref?.();
+    try {
+      return await fn();
+    } finally {
+      clearInterval(heartbeat);
+      await this.repository.releaseLease(owner).catch(() => undefined);
+    }
+  }
+
+  private manualLease<T>(fn: () => Promise<T>): Promise<T> {
+    return this.exclusive(() =>
+      this.withLease(fn, () => {
+        throw new BadRequestException('Hệ thống đang gửi hóa đơn sang MISA, vui lòng thử lại sau ít phút');
+      }),
+    );
+  }
+
   runTick(): Promise<EInvoiceTickResult> {
-    return this.exclusive(() => this.tick());
+    return this.exclusive(async () => {
+      const settings = await this.settingsService.resolve();
+      if (!settings.enabled) return { state: 'disabled' as const, created: 0, ...newCounts() };
+      return this.withLease(
+        () => this.tick(),
+        () => ({ state: 'busy' as const, created: 0, ...newCounts() }),
+      );
+    });
+  }
+
+  async alertTickFailure(error: unknown): Promise<void> {
+    await this.alerts.alert('TICK_FAILED', `Tiến trình tự xuất hóa đơn gặp lỗi: ${errorMessage(error)}`);
   }
 
   private async tick(): Promise<EInvoiceTickResult> {
@@ -135,6 +210,8 @@ export class EInvoiceIssuerService {
     const settings = await this.settingsService.resolve();
     if (!settings.enabled) return { ...result, state: 'disabled' };
     if (!settings.startFrom) return { ...result, state: 'no_start' };
+    const startFrom = new Date(settings.startFrom);
+    if (startFrom.getTime() > Date.now()) return { ...result, state: 'scheduled' };
 
     result.created = await this.scan(settings);
     if (settings.dryRun) return { ...result, state: 'dry_run' };
@@ -148,6 +225,7 @@ export class EInvoiceIssuerService {
       return { ...result, state: 'missing_credentials' };
     }
 
+    await this.repository.promoteDryRuns(startFrom);
     await this.repository.releaseStalePublishing(new Date(Date.now() - STALE_PUBLISHING_MS));
     for (let i = 0; i < MAX_BATCHES_PER_TICK; i++) {
       if (await this.isPaused()) break;
@@ -172,8 +250,24 @@ export class EInvoiceIssuerService {
     const orders = await this.repository.findEligibleOrders(new Date(settings.startFrom!), SCAN_LIMIT);
     let created = 0;
     for (const order of orders) {
-      const doc = await this.createDocumentForOrder(order, settings, settings.dryRun);
-      if (doc) created++;
+      try {
+        const doc = await this.createDocumentForOrder(order, settings, settings.dryRun);
+        if (doc) created++;
+      } catch (error) {
+        // One broken order must not stall every later invoice.
+        const message = errorMessage(error);
+        const doc = await this.repository.createDocument({
+          orderId: order.id,
+          refId: order.id,
+          status: EInvoiceDocumentStatus.NEEDS_REVIEW,
+          lastErrorCode: 'BUILD_FAILED',
+          lastErrorMessage: message,
+        });
+        if (doc) {
+          created++;
+          await this.alertReview(order.orderCode, 'BUILD_FAILED', message);
+        }
+      }
     }
     return created;
   }
@@ -192,7 +286,7 @@ export class EInvoiceIssuerService {
           orderId: order.id,
           refId: order.id,
           status: EInvoiceDocumentStatus.NEEDS_REVIEW,
-          invSeries: settings.invSeries || null,
+          invSeries: built.invoice.InvSeries || null,
           invTemplateNo: settings.invTemplateNo || null,
           payload: built.invoice as unknown as Prisma.InputJsonValue,
           lastErrorCode: 'AMOUNT_MISMATCH',
@@ -206,20 +300,27 @@ export class EInvoiceIssuerService {
         orderId: order.id,
         refId: order.id,
         status: dryRun ? EInvoiceDocumentStatus.DRY_RUN : EInvoiceDocumentStatus.PENDING,
-        invSeries: settings.invSeries || null,
+        invSeries: built.invoice.InvSeries || null,
         invTemplateNo: settings.invTemplateNo || null,
         payload: built.invoice as unknown as Prisma.InputJsonValue,
         ...this.totalsData(built),
       });
     } catch (error) {
       if (error instanceof EInvoiceSkipError) {
-        return this.repository.createDocument({
+        const doc = await this.repository.createDocument({
           orderId: order.id,
           refId: order.id,
           status: EInvoiceDocumentStatus.SKIPPED,
           lastErrorCode: error.code,
           lastErrorMessage: error.message,
         });
+        if (doc && !QUIET_SKIP_CODES.has(error.code)) {
+          await this.alerts.alert(
+            `SKIPPED:${order.orderCode}`,
+            `Đơn ${order.orderCode} bị bỏ qua khi xuất hóa đơn: ${error.code} — ${error.message}`,
+          );
+        }
+        return doc;
       }
       throw error;
     }
@@ -251,6 +352,12 @@ export class EInvoiceIssuerService {
         counts.review++;
         continue;
       }
+      const ineligible = this.ineligibleReason(order);
+      if (ineligible) {
+        await this.markReview(doc, 'ORDER_NOT_ELIGIBLE', ineligible);
+        counts.review++;
+        continue;
+      }
       try {
         const invDate = resolveInvoiceDate(order);
         const built = buildMisaInvoice(mapOrderToInvoiceInput(order, settings), settings, invDate);
@@ -262,7 +369,7 @@ export class EInvoiceIssuerService {
         }
         await this.repository.update(doc.id, {
           payload: built.invoice as unknown as Prisma.InputJsonValue,
-          invSeries: settings.invSeries,
+          invSeries: built.invoice.InvSeries,
           invTemplateNo: settings.invTemplateNo || null,
           ...this.totalsData(built),
         });
@@ -273,14 +380,27 @@ export class EInvoiceIssuerService {
         counts.review++;
       }
     }
-    return ready;
+    // MISA rejects an invoice dated before the last one published on the series.
+    return ready.sort((a, b) => a.invoice.InvDate.localeCompare(b.invoice.InvDate));
+  }
+
+  private ineligibleReason(order: EInvoiceOrderRow): string | null {
+    if (order.deletedAt) return 'Đơn hàng đã bị xóa';
+    if (order.paymentStatus !== OrderPaymentStatus.PAID) {
+      return `Đơn không còn ở trạng thái đã thanh toán (${order.paymentStatus})`;
+    }
+    if (order.fulfillmentStatus !== FulfillmentStatus.COMPLETED) {
+      return `Đơn không còn ở trạng thái đã giao xong (${order.fulfillmentStatus})`;
+    }
+    if (order.channel !== OrderChannel.B2C || order.agentId) return 'Đơn không thuộc kênh bán lẻ';
+    return null;
   }
 
   private async sendPublish(
     settings: ResolvedEInvoiceSettings,
     ready: Array<{ doc: EInvoiceDocument; invoice: MisaInvoiceData }>,
     counts: DocCounts,
-  ) {
+  ): Promise<DocCounts> {
     let response;
     try {
       response = await this.client.publish(
@@ -289,12 +409,14 @@ export class EInvoiceIssuerService {
       );
     } catch (error) {
       const code = error instanceof MisaApiError ? error.code : 'NETWORK_ERROR';
+      if (ready.length > 1 && classifyMisaError(code) === 'REVIEW') return this.sendOneByOne(settings, ready, counts);
       await this.handleBatchError(ready.map((r) => r.doc), code, errorMessage(error), counts);
       return counts;
     }
 
     if (response.items.length === 0) {
       const code = response.errorCode ?? (response.success ? 'EMPTY_RESULT' : 'UNKNOWN');
+      if (ready.length > 1 && classifyMisaError(code) === 'REVIEW') return this.sendOneByOne(settings, ready, counts);
       await this.handleBatchError(
         ready.map((r) => r.doc),
         code,
@@ -306,14 +428,43 @@ export class EInvoiceIssuerService {
     }
 
     const byRef = new Map(response.items.map((item) => [item.refId.toLowerCase(), item]));
-    for (const { doc } of ready) {
+    for (const { doc, invoice } of ready) {
       const item = byRef.get(doc.refId.toLowerCase());
       if (!item) {
         await this.scheduleRetry(doc, 'MISSING_IN_RESULT', 'MISA không trả kết quả cho hóa đơn này');
         counts.retried++;
         continue;
       }
-      await this.applyItemResult(settings, doc, item, counts);
+      await this.applyItemResult(
+        settings,
+        doc,
+        { ...item, invDate: item.invDate ?? invoice.InvDate, invSeries: item.invSeries ?? invoice.InvSeries },
+        counts,
+      );
+    }
+    return counts;
+  }
+
+  /** Isolates the rejected invoice so the rest of the batch still goes out. */
+  private async sendOneByOne(
+    settings: ResolvedEInvoiceSettings,
+    ready: Array<{ doc: EInvoiceDocument; invoice: MisaInvoiceData }>,
+    counts: DocCounts,
+  ) {
+    let rejectedInRow = 0;
+    for (let i = 0; i < ready.length; i++) {
+      // Repeated rejections look systemic; stop before MISA blocks the connection.
+      if (rejectedInRow >= 3 || (await this.isPaused())) {
+        for (const rest of ready.slice(i)) {
+          await this.releaseToPending(rest.doc, 'PAUSED', 'Tạm hoãn do MISA đang từ chối hóa đơn');
+        }
+        counts.retried += ready.length - i;
+        break;
+      }
+      await sleep(BATCH_GAP_MS);
+      const before = counts.review;
+      await this.sendPublish(settings, [ready[i]], counts);
+      rejectedInRow = counts.review > before ? rejectedInRow + 1 : 0;
     }
     return counts;
   }
@@ -394,11 +545,25 @@ export class EInvoiceIssuerService {
     counts: DocCounts,
   ) {
     if (!item.errorCode) {
+      if (!item.transactionId && !item.invNo) {
+        const synced = await this.syncFromMisa(settings, doc, 'EMPTY_ITEM_RESULT');
+        if (synced) counts.issued++;
+        else counts.review++;
+        return;
+      }
       await this.markIssued(doc, item, item);
       counts.issued++;
       return;
     }
     const message = item.description ?? item.errorCode;
+    if (item.errorCode === 'InvoiceDuplicated') {
+      const existing = await this.findPublished(settings, doc.refId);
+      if (existing) {
+        await this.markIssued(doc, existing, existing.raw);
+        counts.issued++;
+        return;
+      }
+    }
     switch (classifyMisaError(item.errorCode)) {
       case 'DUPLICATE': {
         const synced = await this.syncFromMisa(settings, doc);
@@ -417,7 +582,7 @@ export class EInvoiceIssuerService {
         counts.retried++;
         return;
       default:
-        await this.markReview(doc, item.errorCode, message, item);
+        await this.markReview(doc, item.errorCode, this.reviewMessage(item.errorCode, message), item);
         counts.review++;
     }
   }
@@ -437,7 +602,7 @@ export class EInvoiceIssuerService {
       return;
     }
     if (action === 'REVIEW') {
-      for (const doc of docs) await this.markReview(doc, code, message, raw);
+      for (const doc of docs) await this.markReview(doc, code, this.reviewMessage(code, message), raw);
       counts.review += docs.length;
       return;
     }
@@ -446,19 +611,44 @@ export class EInvoiceIssuerService {
     counts.retried += docs.length;
   }
 
+  private reviewMessage(code: string, message: string): string {
+    return INVOICE_DATE_ERRORS.has(code)
+      ? `${message}. Bấm «Sửa» để đổi ngày hóa đơn sang hôm nay rồi gửi lại.`
+      : message;
+  }
+
+  private isPublished(row: MisaStatusItem | undefined): row is MisaStatusItem {
+    if (!row || !(row.transactionId || row.invNo)) return false;
+    return row.publishStatus !== 0;
+  }
+
+  private async findPublished(settings: ResolvedEInvoiceSettings, refId: string): Promise<MisaStatusItem | null> {
+    try {
+      const rows = await this.client.status(settings, [refId], 2);
+      const row = rows.find((r) => !r.refId || r.refId.toLowerCase() === refId.toLowerCase());
+      return this.isPublished(row) ? row : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Reads the invoice from MISA by RefID and stores it as issued. */
-  private async syncFromMisa(settings: ResolvedEInvoiceSettings, doc: EInvoiceDocument): Promise<boolean> {
+  private async syncFromMisa(
+    settings: ResolvedEInvoiceSettings,
+    doc: EInvoiceDocument,
+    code = 'DuplicateInvoiceRefID',
+  ): Promise<boolean> {
     try {
       const rows = await this.client.status(settings, [doc.refId], 2);
       const row = rows[0];
-      if (row && (row.transactionId || row.invNo)) {
-        await this.markIssued(doc, { transactionId: row.transactionId, invNo: row.invNo, invDate: row.invDate }, row.raw);
+      if (this.isPublished(row)) {
+        await this.markIssued(doc, row, row.raw);
         return true;
       }
-      await this.markReview(doc, 'DuplicateInvoiceRefID', 'RefID đã tồn tại trên MISA nhưng không tra được trạng thái');
+      await this.markReview(doc, code, 'Không tra được hóa đơn đã phát hành trên MISA theo RefID này');
       return false;
     } catch (error) {
-      await this.markReview(doc, 'DuplicateInvoiceRefID', `Tra trạng thái MISA lỗi: ${errorMessage(error)}`);
+      await this.markReview(doc, code, `Tra trạng thái MISA lỗi: ${errorMessage(error)}`);
       return false;
     }
   }
@@ -539,12 +729,100 @@ export class EInvoiceIssuerService {
     );
   }
 
+  // ---- Background monitoring ----
+
+  /** Syncs drafts published in MISA, watches tax-authority results and refunds after issue. */
+  maybeMonitor(now: Date = new Date()): Promise<void> {
+    if (now.getTime() - this.lastMonitorAt < MONITOR_INTERVAL_MS) return Promise.resolve();
+    this.lastMonitorAt = now.getTime();
+    return this.exclusive(() => this.monitor(now));
+  }
+
+  private async monitor(now: Date): Promise<void> {
+    const settings = await this.settingsService.resolve();
+    if (!settings.enabled || settings.dryRun || missingCredentialFields(settings).length > 0) return;
+
+    for (const doc of await this.repository.findIssuedRefunded(MONITOR_BATCH)) {
+      const message = 'Đơn đã hoàn tiền sau khi xuất hóa đơn — kế toán cần điều chỉnh/thay thế hóa đơn trên MISA';
+      await this.repository.update(doc.id, { lastErrorCode: 'ORDER_REFUNDED', lastErrorMessage: message });
+      await this.alerts.alert(`ORDER_REFUNDED:${doc.order.orderCode}`, `${doc.order.orderCode}: ${message}`);
+    }
+
+    const drafts = await this.repository.findDraftedToSync(MONITOR_BATCH);
+    if (drafts.length > 0) {
+      try {
+        const byRef = await this.findPublishedDrafts(settings, drafts.map((d) => d.refId));
+        for (const doc of drafts) {
+          const row = byRef.get(doc.refId.toLowerCase());
+          if (row) await this.markIssued(doc, row, row.raw);
+          else await this.repository.update(doc.id, { updatedAt: now });
+        }
+      } catch (error) {
+        this.logger.warn(`Draft sync failed: ${errorMessage(error)}`);
+      }
+    }
+
+    const issued = await this.repository.findIssuedToCheck(new Date(now.getTime() - TAX_CHECK_WINDOW_MS), MONITOR_BATCH);
+    const pending = issued.filter((d) => Number(pickField(d.lastResponse, 'SendTaxStatus')) !== TAX_ACCEPTED);
+    if (pending.length > 0) {
+      const rows = await this.client.status(settings, pending.map((d) => d.transactionId!), 1);
+      const byTx = new Map(rows.filter((r) => r.transactionId).map((r) => [r.transactionId!, r]));
+      for (const doc of pending) {
+        const row = byTx.get(doc.transactionId!);
+        if (row) await this.applyTaxStatus(doc, row);
+        else await this.repository.update(doc.id, { updatedAt: now });
+      }
+    }
+    // Rotate accepted invoices to the back so newer ones are checked.
+    for (const doc of issued) {
+      if (!pending.includes(doc)) await this.repository.update(doc.id, { updatedAt: now });
+    }
+  }
+
+  private async findPublishedDrafts(
+    settings: ResolvedEInvoiceSettings,
+    refIds: string[],
+  ): Promise<Map<string, MisaStatusItem>> {
+    const found = new Map<string, MisaStatusItem>();
+    const collect = (rows: MisaStatusItem[]) => {
+      for (const row of rows) {
+        const ref = row.refId ?? (refIds.length === 1 ? refIds[0] : null);
+        if (ref && this.isPublished(row)) found.set(ref.toLowerCase(), row);
+      }
+    };
+    collect(await this.client.status(settings, refIds, 2));
+    const missing = refIds.filter((ref) => !found.has(ref.toLowerCase()));
+    if (missing.length > 0) collect(await this.client.webPublished(settings, missing));
+    return found;
+  }
+
+  private async applyTaxStatus(doc: EInvoiceDocument, row: MisaStatusItem): Promise<void> {
+    const rejected = row.sendTaxStatus != null && TAX_REJECTED.has(row.sendTaxStatus);
+    const message = 'Cơ quan thuế từ chối hóa đơn — kiểm tra trên MISA';
+    await this.repository.update(doc.id, {
+      ...(row.invNo ? { invNo: row.invNo } : {}),
+      ...(row.invDate ? { invDate: row.invDate } : {}),
+      ...(row.invSeries ? { invSeries: row.invSeries } : {}),
+      lastResponse: row.raw as Prisma.InputJsonValue,
+      ...(rejected && doc.lastErrorCode !== 'ORDER_REFUNDED'
+        ? { lastErrorCode: 'TAX_REJECTED', lastErrorMessage: message }
+        : !rejected && doc.lastErrorCode === 'TAX_REJECTED'
+          ? { lastErrorCode: null, lastErrorMessage: null }
+          : {}),
+    });
+    if (rejected && doc.lastErrorCode !== 'TAX_REJECTED') {
+      const order = await this.repository.findOrderCode(doc.orderId);
+      const code = order?.orderCode ?? doc.orderId;
+      await this.alerts.alert(`TAX_REJECTED:${code}`, `${code} (số ${row.invNo ?? doc.invNo ?? '?'}): ${message}`);
+    }
+  }
+
   // ---- Admin actions ----
 
   /** Reconciliation only covers orders since auto-issue was switched on. */
   async listGaps() {
     const settings = await this.settingsService.resolve();
-    if (!settings.enabled || !settings.startFrom) {
+    if (!settings.enabled || !settings.startFrom || Date.parse(settings.startFrom) > Date.now()) {
       return { since: null, total: 0, items: [] };
     }
     const since = new Date(settings.startFrom);
@@ -649,11 +927,188 @@ export class EInvoiceIssuerService {
     ) {
       throw new BadRequestException(alreadyIssuedMessage(current.order.orderCode, current));
     }
+    this.assertNotResolved(current);
     const result = await this.repository.requeue(id);
     if (result.count === 0) {
       throw new BadRequestException('Chỉ thử lại được hóa đơn đang Cần xem / Bỏ qua / Chạy thử');
     }
     return this.repository.findById(id);
+  }
+
+  private assertNotResolved(doc: Pick<EInvoiceDocument, 'lastErrorCode'>) {
+    if (doc.lastErrorCode && RESOLVED_CODES.includes(doc.lastErrorCode)) {
+      throw new BadRequestException('Hóa đơn này đã được đánh dấu xử lý thủ công hoặc đã hủy');
+    }
+  }
+
+  /** Current buyer details and date override, used to prefill the correction form. */
+  async correctionForm(id: string) {
+    const doc = await this.repository.findById(id);
+    if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
+    const order = await this.repository.findOrderForInvoice(doc.orderId);
+    if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
+    const meta = readInvoiceMetadata(order);
+    const text = (key: string) => String(meta[key] ?? '');
+    return {
+      buyerKind: order.invoiceRequired ? ('company' as const) : ('consumer' as const),
+      companyName: text('companyName'),
+      taxCode: text('taxCode'),
+      address: text('address'),
+      invoiceEmail: text('invoiceEmail') || order.guestEmail || order.user?.email || '',
+      invDate: text('einvoiceDateOverride'),
+      reallocate: meta.einvoiceReallocate === true,
+      canReallocate: doc.lastErrorCode === 'AMOUNT_MISMATCH' || meta.einvoiceReallocate === true,
+      effectiveInvDate: resolveInvoiceDate(order),
+      minInvDate: vietnamInvoiceDate(order.createdAt),
+      maxInvDate: vietnamInvoiceDate(),
+    };
+  }
+
+  /** Corrects buyer details or the invoice date of a document that has not been sent. */
+  async correct(id: string, dto: CorrectEInvoiceDto, adminId: string) {
+    const doc = await this.repository.findById(id);
+    if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
+    if (!EDITABLE_STATUSES.includes(doc.status)) {
+      throw new BadRequestException('Chỉ sửa được hóa đơn đang Cần xem / Bỏ qua / Chạy thử');
+    }
+    this.assertNotResolved(doc);
+    const order = await this.repository.findOrderForInvoice(doc.orderId);
+    if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
+
+    const metadata: Record<string, unknown> = { ...readInvoiceMetadata(order) };
+    let invoiceRequired = order.invoiceRequired;
+    if (dto.buyerKind === 'company') {
+      const taxCode = normalizeTaxCode(dto.taxCode ?? '');
+      if (!isValidVnTaxCode(taxCode)) throw new BadRequestException('Mã số thuế không hợp lệ');
+      const companyName = dto.companyName?.trim() ?? '';
+      const address = dto.address?.trim() ?? '';
+      const invoiceEmail = dto.invoiceEmail?.trim().toLowerCase() ?? '';
+      if (!companyName || !address || !invoiceEmail) {
+        throw new BadRequestException('Cần đủ tên công ty, mã số thuế, địa chỉ và email nhận hóa đơn');
+      }
+      Object.assign(metadata, { companyName, taxCode, address, invoiceEmail });
+      invoiceRequired = true;
+    } else if (dto.buyerKind === 'consumer') {
+      invoiceRequired = false;
+    }
+    if (dto.reallocate === true) metadata.einvoiceReallocate = true;
+    else if (dto.reallocate === false) delete metadata.einvoiceReallocate;
+    if (dto.invDate === '') {
+      delete metadata.einvoiceDateOverride;
+    } else if (dto.invDate !== undefined) {
+      const today = vietnamInvoiceDate();
+      const earliest = vietnamInvoiceDate(order.createdAt);
+      const parsed = new Date(`${dto.invDate}T00:00:00Z`);
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dto.invDate) {
+        throw new BadRequestException('Ngày hóa đơn không hợp lệ');
+      }
+      if (dto.invDate > today || dto.invDate < earliest) {
+        throw new BadRequestException(`Ngày hóa đơn phải nằm trong khoảng ${earliest} đến ${today}`);
+      }
+      metadata.einvoiceDateOverride = dto.invDate;
+    }
+
+    const patched = { ...order, invoiceRequired, invoiceMetadata: metadata as Prisma.JsonValue };
+    const invDate = resolveInvoiceDate(patched);
+    // Without delivery events the date falls back to updatedAt, which this write would move.
+    if (order.orderEvents.length === 0 && !metadata.einvoiceDateOverride) {
+      metadata.einvoiceDateOverride = invDate;
+    }
+    const settings = await this.settingsService.resolve();
+    let built: BuiltMisaInvoice;
+    try {
+      built = buildMisaInvoice(mapOrderToInvoiceInput(patched, settings), settings, invDate);
+    } catch (error) {
+      if (error instanceof EInvoiceSkipError) throw new BadRequestException(error.message);
+      throw error;
+    }
+    const result = await this.repository.updateIfStatus(doc.id, [doc.status], {
+      invSeries: built.invoice.InvSeries || null,
+      payload: built.invoice as unknown as Prisma.InputJsonValue,
+      ...this.totalsData(built),
+    });
+    if (result.count === 0) throw new BadRequestException('Hóa đơn vừa đổi trạng thái, vui lòng tải lại');
+    await this.repository.updateOrderInvoice(order.id, invoiceRequired, metadata as Prisma.InputJsonValue);
+    await this.settingsService.recordAction(adminId, order.id, 'CORRECT', {
+      buyerKind: dto.buyerKind ?? null,
+      invDate,
+      reallocate: metadata.einvoiceReallocate === true,
+    });
+    return this.repository.findById(id);
+  }
+
+  /** Closes a document handled outside CardOn, or cancels it so it is never sent. */
+  async resolveManually(id: string, dto: ResolveEInvoiceDto, adminId: string) {
+    const doc = await this.repository.findById(id);
+    if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
+    if (![...EDITABLE_STATUSES, EInvoiceDocumentStatus.DRAFTED].includes(doc.status)) {
+      throw new BadRequestException('Không thể đóng hóa đơn ở trạng thái hiện tại');
+    }
+    this.assertNotResolved(doc);
+    if (doc.attempts > 0) {
+      const settings = await this.settingsService.resolve();
+      if (missingCredentialFields(settings).length === 0) {
+        let rows: MisaStatusItem[];
+        try {
+          rows = await this.client.status(settings, [doc.refId], 2);
+        } catch (error) {
+          throw new BadRequestException(`Không kiểm tra được trạng thái trên MISA: ${errorMessage(error)}`);
+        }
+        const row = rows.find((r) => !r.refId || r.refId.toLowerCase() === doc.refId.toLowerCase());
+        if (this.isPublished(row)) {
+          await this.markIssued(doc, row, row.raw);
+          throw new BadRequestException('Hóa đơn này đã được phát hành trên MISA');
+        }
+      }
+    }
+    const code = dto.resolution === 'MANUAL_HANDLED' ? RESOLVED_MANUAL : RESOLVED_CANCELLED;
+    const label = code === RESOLVED_MANUAL ? 'Đã xử lý thủ công' : 'Admin đã hủy';
+    const note = dto.note?.trim();
+    const invNo = code === RESOLVED_MANUAL ? dto.invNo?.trim() : undefined;
+    const result = await this.repository.updateIfStatus(doc.id, [doc.status], {
+      status: EInvoiceDocumentStatus.SKIPPED,
+      nextAttemptAt: null,
+      lastErrorCode: code,
+      lastErrorMessage: note ? `${label}: ${note}` : label,
+      ...(invNo ? { invNo } : {}),
+    });
+    if (result.count === 0) throw new BadRequestException('Hóa đơn vừa đổi trạng thái, vui lòng tải lại');
+    await this.settingsService.recordAction(adminId, doc.orderId, code, { note: note ?? null, invNo: invNo ?? null });
+    return this.repository.findById(id);
+  }
+
+  /** Moves a draft that was deleted in MISA back to review so it can be sent again. */
+  reopenDraft(id: string, adminId: string) {
+    return this.manualLease(async () => {
+      const doc = await this.repository.findById(id);
+      if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
+      if (doc.status !== EInvoiceDocumentStatus.DRAFTED) {
+        throw new BadRequestException('Chỉ mở lại được hóa đơn nháp');
+      }
+      const settings = await this.settingsService.resolve();
+      const missing = missingCredentialFields(settings);
+      if (missing.length > 0) throw new BadRequestException(`Thiếu cấu hình MISA: ${missing.join(', ')}`);
+      let row: MisaStatusItem | undefined;
+      try {
+        row = (await this.findPublishedDrafts(settings, [doc.refId])).get(doc.refId.toLowerCase());
+      } catch (error) {
+        throw new BadRequestException(`Không kiểm tra được trạng thái trên MISA: ${errorMessage(error)}`);
+      }
+      if (row) {
+        await this.markIssued(doc, row, row.raw);
+        throw new BadRequestException('Hóa đơn này đã được phát hành trên MISA');
+      }
+      const result = await this.repository.updateIfStatus(doc.id, [EInvoiceDocumentStatus.DRAFTED], {
+        status: EInvoiceDocumentStatus.NEEDS_REVIEW,
+        attempts: 0,
+        nextAttemptAt: null,
+        lastErrorCode: 'DRAFT_REOPENED',
+        lastErrorMessage: 'Admin mở lại hóa đơn nháp. Kiểm tra nháp cũ đã bị xóa trên MISA trước khi gửi lại.',
+      });
+      if (result.count === 0) throw new BadRequestException('Hóa đơn vừa đổi trạng thái, vui lòng tải lại');
+      await this.settingsService.recordAction(adminId, doc.orderId, 'REOPEN_DRAFT', {});
+      return this.repository.findById(id);
+    });
   }
 
   /**
@@ -699,7 +1154,8 @@ export class EInvoiceIssuerService {
       } catch (error) {
         return fail('build', errorMessage(error));
       }
-      steps.push({ step: 'build', ok: true, detail: `Dựng hóa đơn: ${built.invoice.OriginalInvoiceDetail.length} dòng, tổng ${built.totals.amount.toLocaleString('vi-VN')}đ (VAT ${built.totals.vatAmount.toLocaleString('vi-VN')}đ), ký hiệu ${settings.invSeries}, ngày ${invDate}` });
+      const goodsLines = built.invoice.OriginalInvoiceDetail.filter((d) => d.ItemType === 1).length;
+      steps.push({ step: 'build', ok: true, detail: `Dựng hóa đơn: ${goodsLines} dòng, tổng ${built.totals.amount.toLocaleString('vi-VN')}đ (VAT ${built.totals.vatAmount.toLocaleString('vi-VN')}đ), ký hiệu ${built.invoice.InvSeries}, ngày ${invDate}` });
 
       // 3. MISA login + template.
       let templateId: string;
@@ -744,7 +1200,7 @@ export class EInvoiceIssuerService {
   }
   /** Creates one PENDING document as a DRAFT on MISA now, regardless of the auto-issue switch. Never publishes. */
   draftNow(id: string) {
-    return this.exclusive(async () => {
+    return this.manualLease(async () => {
       const settings = await this.settingsService.resolve();
       const missing = missingCredentialFields(settings);
       if (missing.length > 0) {
@@ -766,7 +1222,7 @@ export class EInvoiceIssuerService {
   }
   /** Publishes one PENDING document now, regardless of the auto-issue switch. */
   publishNow(id: string) {
-    return this.exclusive(async () => {
+    return this.manualLease(async () => {
       const settings = await this.settingsService.resolve();
       if (settings.issueMode !== 'PUBLISH') {
         throw new BadRequestException('Đang ở chế độ chỉ tạo nháp — chuyển sang «Phát hành luôn» trong cấu hình MISA trước khi phát hành');
@@ -795,16 +1251,15 @@ export class EInvoiceIssuerService {
       const settings = await this.settingsService.resolve();
       const doc = await this.repository.findById(id);
       if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
+      if (!doc.transactionId && doc.status === EInvoiceDocumentStatus.DRAFTED) {
+        const row = (await this.findPublishedDrafts(settings, [doc.refId])).get(doc.refId.toLowerCase());
+        if (row) await this.markIssued(doc, row, row.raw);
+        return { document: await this.repository.findById(id), misa: row?.raw ?? null };
+      }
       if (!doc.transactionId) throw new BadRequestException('Hóa đơn chưa có mã tra cứu MISA');
       const rows = await this.client.status(settings, [doc.transactionId], 1);
       const row = rows[0];
-      if (row) {
-        await this.repository.update(doc.id, {
-          ...(row.invNo ? { invNo: row.invNo } : {}),
-          ...(row.invDate ? { invDate: row.invDate } : {}),
-          lastResponse: row.raw as Prisma.InputJsonValue,
-        });
-      }
+      if (row) await this.applyTaxStatus(doc, row);
       return { document: await this.repository.findById(id), misa: row?.raw ?? null };
     });
   }
@@ -839,7 +1294,7 @@ export class EInvoiceIssuerService {
       const templates = await this.client.getTemplates(settings);
       report.templates = templates;
       report.seriesFound = settings.invSeries
-        ? templates.some((t) => String((t as Record<string, unknown>).InvSeries ?? '').toUpperCase() === settings.invSeries)
+        ? templates.some((t) => sameSeriesTemplate(String(pickField(t, 'InvSeries') ?? ''), settings.invSeries))
         : null;
     } catch (error) {
       report.ok = false;

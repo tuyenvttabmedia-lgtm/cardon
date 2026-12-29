@@ -12,6 +12,7 @@ import {
   ProductVariantType,
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { mapOrderInvoiceView } from '../order/entities/order-invoice-view';
 import { CardEncryptionService } from '../provider/services/card-encryption.service';
 import { isRetiredAiraloSandboxHost, SettingsStoreService } from '../settings/services/settings-store.service';
 import {
@@ -708,6 +709,8 @@ export class EsimAdminService {
         guestEmail: true,
         guestPhone: true,
         clientTrace: true,
+        invoiceRequired: true,
+        invoiceMetadata: true,
         user: { select: { fullName: true, email: true, phone: true } },
         payments: {
           orderBy: { createdAt: 'desc' },
@@ -763,6 +766,7 @@ export class EsimAdminService {
         email: order.user?.email ?? order.guestEmail,
         phone: order.user?.phone ?? order.guestPhone,
       },
+      invoice: mapOrderInvoiceView(order, order.user?.email ?? order.guestEmail),
       pricing: {
         customerPaid: order.customerPaid.toString(),
         sellAmount: order.sellAmount.toString(),

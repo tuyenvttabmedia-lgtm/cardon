@@ -43,6 +43,7 @@ export interface StoredEInvoiceSettings {
   invSeries?: string;
   invTemplateNo?: string;
   sendEmail?: boolean;
+  showOrderCode?: boolean;
   buyerFullName?: string;
   paymentMethodName?: string;
   /** ISO timestamp. Orders created before this are never auto-invoiced (no backfill). */
@@ -64,6 +65,8 @@ export interface ResolvedEInvoiceSettings {
   invSeries: string;
   invTemplateNo: string;
   sendEmail: boolean;
+  /** Appends a note line with the order code so it is printed on the invoice. */
+  showOrderCode: boolean;
   buyerFullName: string;
   paymentMethodName: string;
   startFrom: string | null;
@@ -164,6 +167,7 @@ export function resolveEInvoiceSettings(
     invSeries: s.invSeries?.trim() ?? '',
     invTemplateNo: s.invTemplateNo?.trim() ?? '',
     sendEmail: s.sendEmail !== false,
+    showOrderCode: s.showOrderCode !== false,
     buyerFullName: s.buyerFullName?.trim() || DEFAULT_BUYER_FULL_NAME,
     paymentMethodName: s.paymentMethodName?.trim() || DEFAULT_PAYMENT_METHOD_NAME,
     startFrom: s.startFrom && !Number.isNaN(Date.parse(s.startFrom)) ? s.startFrom : null,
@@ -195,6 +199,28 @@ export function vatRatePctFor(config: EInvoiceLineConfig, invDate: string): numb
     return config.vatRateAfterPct;
   }
   return config.vatRatePct;
+}
+
+const SERIES_RE = /^(\d[CK])(\d{2})([A-Z0-9]{3})$/;
+
+/** Rewrites the two year digits of a series (1C26MKY → 1C27MKY) to match the invoice date. */
+export function seriesForDate(invSeries: string, invDate: string): string {
+  const series = invSeries.trim().toUpperCase();
+  const match = SERIES_RE.exec(series);
+  const year = /^\d{4}-/.exec(invDate)?.[0].slice(2, 4);
+  if (!match || !year) return invSeries;
+  return `${match[1]}${year}${match[3]}`;
+}
+
+/** Same series template regardless of the year digits. */
+export function sameSeriesTemplate(a: string, b: string): boolean {
+  const left = a.trim().toUpperCase();
+  const right = b.trim().toUpperCase();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const l = SERIES_RE.exec(left);
+  const r = SERIES_RE.exec(right);
+  return Boolean(l && r && l[1] === r[1] && l[3] === r[3]);
 }
 
 /** Series 2nd char: C = có mã CQT, K = không mã. 5th char: M = máy tính tiền. */

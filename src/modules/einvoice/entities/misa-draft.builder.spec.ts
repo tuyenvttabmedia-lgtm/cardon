@@ -51,12 +51,18 @@ describe('toMisaDraftInvoice', () => {
       InvSeries: '1C26MKY',
       InvDate: '2026-12-22',
       BuyerOrderCode: 'CO100',
-      ReceiverEmail: 'khach@example.com',
       TotalAmount: built.totals.amount,
       TotalVATAmount: built.totals.vatAmount,
       EInvoiceStatus: 1,
     });
-    expect(draft.InvoiceDetails).toHaveLength(1);
+    expect(draft).not.toHaveProperty('ReceiverEmail');
+    expect(draft.InvoiceDetails).toHaveLength(2);
+    expect(draft.InvoiceDetails[1]).toMatchObject({
+      InventoryItemType: 3,
+      Description: 'Mã đơn hàng: CO100',
+      SortOrderView: null,
+      SortOrder: 2,
+    });
     expect(draft.InvoiceDetails[0]).toMatchObject({
       InventoryItemType: 0,
       Quantity: 2,

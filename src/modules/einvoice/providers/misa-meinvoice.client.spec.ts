@@ -1,6 +1,17 @@
-import { parsePublishResponse, parseStatusResponse, pickField } from './misa-meinvoice.client';
+import { parseDraftResponse, parsePublishResponse, parseStatusResponse, pickField } from './misa-meinvoice.client';
 
 describe('MISA response parsing', () => {
+  it('reads draft API error arrays and ErrorDescription', () => {
+    expect(
+      parseDraftResponse({ Success: false, ErrorCode: ['DuplicateRefID'], ErrorDescription: 'Trùng', Error: ['x'] }),
+    ).toMatchObject({ success: false, errorCode: 'DuplicateRefID', description: 'Trùng', errors: ['x'] });
+    expect(parseDraftResponse({ Success: true, ErrorCode: [], ErrorDescription: null, Error: null })).toMatchObject({
+      success: true,
+      errorCode: null,
+      errors: [],
+    });
+  });
+
   it('parses PublishInvoiceResult when MISA returns it as a JSON string', () => {
     const parsed = parsePublishResponse({
       Success: true,

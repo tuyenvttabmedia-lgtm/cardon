@@ -694,6 +694,13 @@ export interface EsimOpsListResponse {
   items: EsimOpsListItem[];
 }
 
+export interface OrderInvoiceView {
+  companyName: string;
+  taxCode: string;
+  address: string;
+  invoiceEmail: string | null;
+}
+
 export interface EsimOpsDetail {
   id: string;
   orderCode: string;
@@ -707,6 +714,7 @@ export interface EsimOpsDetail {
     email: string | null;
     phone: string | null;
   };
+  invoice?: OrderInvoiceView | null;
   pricing: {
     customerPaid: string;
     sellAmount: string;
@@ -2752,6 +2760,7 @@ export interface AdminOrderDetail {
   overview: {
     orderCode: string;
     customer: Record<string, string | null>;
+    invoice?: OrderInvoiceView | null;
     createdAt: string;
     products: Array<{
       sku: string;

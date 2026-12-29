@@ -517,7 +517,7 @@ export const taxCodeApi = {
       status: string | null;
       owner: string | null;
       isActive: boolean;
-      source: 'MISA_TT86';
+      source: 'MISA_TT86' | 'VIETQR' | 'XINVOICE';
     }>(`/tax-code/lookup?${q}`);
   },
 };

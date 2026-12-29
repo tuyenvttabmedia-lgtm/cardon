@@ -2945,6 +2945,26 @@ export const einvoiceAdminApi = {
       body: { orderCode },
     });
   },
+  correctionForm(id: string) {
+    return apiRequest<import('@/types/einvoice').EInvoiceCorrectionForm>(`/admin/einvoice/documents/${id}/correction`);
+  },
+  correct(id: string, body: Partial<import('@/types/einvoice').EInvoiceCorrection>) {
+    return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/correction`, {
+      method: 'PUT',
+      body,
+    });
+  },
+  resolve(id: string, body: import('@/types/einvoice').EInvoiceResolution) {
+    return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/resolve`, {
+      method: 'POST',
+      body,
+    });
+  },
+  reopenDraft(id: string) {
+    return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/reopen-draft`, {
+      method: 'POST',
+    });
+  },
   requeue(id: string) {
     return apiRequest<import('@/types/einvoice').EInvoiceDocument>(`/admin/einvoice/documents/${id}/requeue`, {
       method: 'POST',

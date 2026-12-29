@@ -2,10 +2,13 @@ import { esaleInvoiceGoodsName, roundVnd, vndInWords } from '../../finance/entit
 import {
   EInvoiceLine,
   ResolvedEInvoiceSettings,
+  seriesForDate,
   vatRatePctFor,
 } from './einvoice-settings';
 
 export const MISA_MAX_LINES_PER_INVOICE = 400;
+const UNIT_PRICE_DECIMALS = 4;
+const TOPUP_UNIT_PRICE_DECIMALS = 5;
 
 export interface EInvoiceOrderItemInput {
   line: EInvoiceLine;
@@ -17,6 +20,10 @@ export interface EInvoiceOrderItemInput {
   /** Website sell price per unit, VAT-inclusive (order_items.unit_price). */
   unitPriceInclVat: number;
   quantity: number;
+  /** Exact VAT-inclusive line total; wins over unitPriceInclVat × quantity. */
+  lineTotalInclVat?: number;
+  /** Goods name that replaces the catalog-derived name. */
+  goodsNameOverride?: string;
 }
 
 export type EInvoiceBuyerInput =
@@ -32,12 +39,13 @@ export interface EInvoiceOrderInput {
 }
 
 export interface MisaInvoiceDetail {
-  ItemType: 1;
-  SortOrder: number;
+  /** 1 = goods, 4 = note line. */
+  ItemType: 1 | 4;
+  SortOrder: number | null;
   LineNumber: number;
-  ItemCode: string;
+  ItemCode?: string;
   ItemName: string;
-  UnitName: string;
+  UnitName?: string;
   Quantity: number;
   UnitPrice: number;
   AmountOC: number;
@@ -47,7 +55,7 @@ export interface MisaInvoiceDetail {
   DiscountAmount: 0;
   AmountWithoutVATOC: number;
   AmountWithoutVAT: number;
-  VATRateName: string;
+  VATRateName: string | null;
   VATAmountOC: number;
   VATAmount: number;
 }
@@ -141,6 +149,7 @@ export function topupInvoiceGoodsName(productSlug: string): string | null {
 }
 
 export function invoiceGoodsName(item: EInvoiceOrderItemInput, template: string): string {
+  if (item.goodsNameOverride?.trim()) return item.goodsNameOverride.trim();
   if (template) {
     return template
       .replace(/\{product\}/g, item.productName)
@@ -163,17 +172,24 @@ export function invoiceGoodsName(item: EInvoiceOrderItemInput, template: string)
   });
 }
 
+function roundTo(value: number, decimals: number): number {
+  return Number(value.toFixed(decimals));
+}
+
 /**
- * Split per unit so UnitPrice × Quantity = AmountWithoutVAT exactly (0 decimals),
- * and VAT is the residual so the invoice total equals what the customer paid for goods.
+ * Splits the line total so VAT stays within 1đ of AmountWithoutVAT × rate.
+ * The unit price keeps decimals so Quantity × UnitPrice still rounds to the line amount.
  */
-export function splitInvoiceLine(unitPriceInclVat: number, quantity: number, vatRatePct: number) {
-  const unitIncl = roundVnd(unitPriceInclVat);
-  const unitExcl = roundVnd(unitIncl / (1 + vatRatePct / 100));
-  const amountWithoutVat = unitExcl * quantity;
-  const amount = unitIncl * quantity;
+export function splitInvoiceLine(
+  unitPriceInclVat: number,
+  quantity: number,
+  vatRatePct: number,
+  lineTotalInclVat?: number,
+) {
+  const amount = roundVnd(lineTotalInclVat ?? roundVnd(unitPriceInclVat) * quantity);
+  const amountWithoutVat = roundVnd(amount / (1 + vatRatePct / 100));
   return {
-    unitPriceExclVat: unitExcl,
+    unitPriceExclVat: roundTo(amountWithoutVat / quantity, UNIT_PRICE_DECIMALS),
     amountWithoutVat,
     vatAmount: amount - amountWithoutVat,
     amount,
@@ -189,16 +205,17 @@ export function splitTopupInvoiceLine(
   orderQuantity: number,
   faceValue: number,
   vatRatePct: number,
+  lineTotalInclVat?: number,
 ) {
   const qty = Math.round(orderQuantity);
   const face = Math.round(faceValue);
   if (qty < 1 || face < 1) {
     throw new EInvoiceSkipError('INVALID_AMOUNT', 'Nạp cước thiếu mệnh giá hoặc số lượng');
   }
-  const amount = roundVnd(unitPriceInclVat) * qty;
+  const amount = roundVnd(lineTotalInclVat ?? roundVnd(unitPriceInclVat) * qty);
   const amountWithoutVat = roundVnd(amount / (1 + vatRatePct / 100));
   const quantity = face * qty;
-  const unitPriceExclVat = Number((amountWithoutVat / quantity).toFixed(5));
+  const unitPriceExclVat = roundTo(amountWithoutVat / quantity, TOPUP_UNIT_PRICE_DECIMALS);
   return {
     quantity,
     unitPriceExclVat,
@@ -216,7 +233,8 @@ export function buildMisaInvoice(
   if (order.items.length === 0) {
     throw new EInvoiceSkipError('NO_ITEMS', 'Đơn không có dòng hàng');
   }
-  if (order.items.length > MISA_MAX_LINES_PER_INVOICE) {
+  const noteLines = settings.showOrderCode ? 1 : 0;
+  if (order.items.length + noteLines > MISA_MAX_LINES_PER_INVOICE) {
     throw new EInvoiceSkipError('TOO_MANY_LINES', 'Đơn vượt 400 dòng hàng/hóa đơn');
   }
 
@@ -226,12 +244,13 @@ export function buildMisaInvoice(
   let totalVat = 0;
   let total = 0;
 
-  let needsTopupUnitPriceDecimals = false;
+  let unitPriceDecimals = 0;
 
   order.items.forEach((item, index) => {
     const lineConfig = settings.lines[item.line];
     const orderQty = Math.round(item.quantity);
-    if (!Number.isFinite(item.unitPriceInclVat) || item.unitPriceInclVat <= 0 || orderQty < 1) {
+    const lineTotal = item.lineTotalInclVat ?? item.unitPriceInclVat * orderQty;
+    if (!Number.isFinite(item.unitPriceInclVat) || item.unitPriceInclVat <= 0 || orderQty < 1 || !(lineTotal > 0)) {
       throw new EInvoiceSkipError('INVALID_AMOUNT', `Dòng ${item.sku} có giá hoặc số lượng không hợp lệ`);
     }
     const ratePct = vatRatePctFor(lineConfig, invDate);
@@ -243,9 +262,15 @@ export function buildMisaInvoice(
 
     const isTopup = item.line === 'TOPUP';
     const split = isTopup
-      ? splitTopupInvoiceLine(item.unitPriceInclVat, orderQty, item.faceValue, ratePct)
-      : { quantity: orderQty, ...splitInvoiceLine(item.unitPriceInclVat, orderQty, ratePct) };
-    if (isTopup) needsTopupUnitPriceDecimals = true;
+      ? splitTopupInvoiceLine(item.unitPriceInclVat, orderQty, item.faceValue, ratePct, item.lineTotalInclVat)
+      : {
+          quantity: orderQty,
+          ...splitInvoiceLine(item.unitPriceInclVat, orderQty, ratePct, item.lineTotalInclVat),
+        };
+    if (isTopup) unitPriceDecimals = TOPUP_UNIT_PRICE_DECIMALS;
+    else if (!Number.isInteger(split.unitPriceExclVat)) {
+      unitPriceDecimals = Math.max(unitPriceDecimals, UNIT_PRICE_DECIMALS);
+    }
 
     const itemCode = isTopup
       ? sanitizeInvoiceText(topupInvoiceItemCode(item.productSlug) ?? item.sku).slice(0, 50)
@@ -287,9 +312,32 @@ export function buildMisaInvoice(
     total += split.amount;
   });
 
+  if (settings.showOrderCode) {
+    details.push({
+      ItemType: 4,
+      SortOrder: null,
+      LineNumber: details.length + 1,
+      ItemName: `Mã đơn hàng: ${sanitizeInvoiceText(order.orderCode)}`,
+      Quantity: 0,
+      UnitPrice: 0,
+      AmountOC: 0,
+      Amount: 0,
+      DiscountRate: 0,
+      DiscountAmountOC: 0,
+      DiscountAmount: 0,
+      AmountWithoutVATOC: 0,
+      AmountWithoutVAT: 0,
+      VATRateName: null,
+      VATAmountOC: 0,
+      VATAmount: 0,
+    });
+  }
+
   const email = order.receiverEmail?.trim() ?? '';
-  const sendEmail = settings.sendEmail && email.length > 0 && email.length <= 255;
   const buyer = order.buyer ?? { kind: 'consumer' as const };
+  // Consumer invoices are never emailed; only customers who requested an invoice receive one.
+  const sendEmail =
+    buyer.kind === 'company' && settings.sendEmail && email.length > 0 && email.length <= 255;
   const buyerFields =
     buyer.kind === 'company'
       ? {
@@ -300,14 +348,11 @@ export function buildMisaInvoice(
       : {
           BuyerFullName: sanitizeInvoiceText(settings.buyerFullName),
         };
-  const receiverName =
-    buyer.kind === 'company'
-      ? sanitizeInvoiceText(buyer.legalName).slice(0, 255)
-      : sanitizeInvoiceText(settings.buyerFullName);
+  const receiverName = buyer.kind === 'company' ? sanitizeInvoiceText(buyer.legalName).slice(0, 255) : '';
 
   const invoice: MisaInvoiceData = {
     RefID: order.orderId,
-    InvSeries: settings.invSeries,
+    InvSeries: seriesForDate(settings.invSeries, invDate),
     ...(settings.invTemplateNo ? { InvTemplateNo: settings.invTemplateNo } : {}),
     InvDate: invDate,
     CurrencyCode: 'VND',
@@ -334,9 +379,8 @@ export function buildMisaInvoice(
     OptionUserDefined: {
       MainCurrency: 'VND',
       QuantityDecimalDigits: '0',
-      // Topup mirrors supplier invoices (unit price like 0.90909 VND).
-      UnitPriceOCDecimalDigits: needsTopupUnitPriceDecimals ? '5' : '0',
-      UnitPriceDecimalDigits: needsTopupUnitPriceDecimals ? '5' : '0',
+      UnitPriceOCDecimalDigits: String(unitPriceDecimals),
+      UnitPriceDecimalDigits: String(unitPriceDecimals),
       AmountOCDecimalDigits: '0',
       AmountDecimalDigits: '0',
       CoefficientDecimalDigits: '2',

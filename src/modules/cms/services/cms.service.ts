@@ -589,8 +589,12 @@ export class CmsService {
     const dataReady = dataAdminEnabled && dataFulfillmentReady;
 
     // Same admin switch as “Bật tự động xuất hóa đơn…” — gates storefront company-invoice form.
-    const einvoiceStored = this.settingsStore.getStored<{ enabled?: boolean }>(EINVOICE_SETTINGS_KEY);
-    const einvoiceEnabled = einvoiceStored?.enabled === true;
+    const einvoiceStored = await this.settingsStore.getFreshStored<{ enabled?: boolean; startFrom?: string }>(
+      EINVOICE_SETTINGS_KEY,
+    );
+    const einvoiceStart = einvoiceStored?.startFrom ? Date.parse(einvoiceStored.startFrom) : NaN;
+    const einvoiceEnabled =
+      einvoiceStored?.enabled === true && (Number.isNaN(einvoiceStart) || einvoiceStart <= Date.now());
 
     return {
       company: theme.companyInfo ?? {},

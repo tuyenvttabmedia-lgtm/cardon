@@ -239,10 +239,11 @@ export class VatDailyService {
       // HĐ bán lẻ / thống kê khớp số khách trả trên đơn (customerPaid).
       const invoiceUnitIncl =
         item.quantity > 0 ? roundVnd(customerPaidAmount / item.quantity) : sellUnit;
-      const calc = calcRetailOutputLine({
+      const calc = calcRetailInvoiceLine({
         sellInclVatUnit: invoiceUnitIncl,
         quantity: item.quantity,
         vatRate,
+        lineInclVat: customerPaidAmount,
       });
 
       const key = `${item.variant.sku}|${invoiceUnitIncl}|${line}`;
@@ -295,6 +296,7 @@ export class VatDailyService {
         sellInclVatUnit: invoiceUnitIncl,
         quantity: g.quantity,
         vatRate,
+        lineInclVat: customerPaidAmount,
       });
       return {
         stt: index + 1,

@@ -15,6 +15,7 @@ import {
 } from '@/components/esim-ops/esim-ops-ui';
 import { RequirePermission } from '@/components/layout/AdminShell';
 import { CopyValueRow } from '@/components/orders/DeliveryField';
+import { OrderInvoiceInfo } from '@/components/orders/OrderInvoiceInfo';
 import { Badge, Card, ErrorMessage, statusTone } from '@/components/ui/Display';
 import { Dialog } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Form';
@@ -318,6 +319,7 @@ export default function EsimOpsDetailPage() {
                   <Row label="Số điện thoại" value={detail.customer.phone ?? '—'} />
                   <Row label="Tạo lúc" value={formatDateTime(detail.createdAt)} />
                 </dl>
+                <OrderInvoiceInfo invoice={detail.invoice} />
               </Card>
 
               <Card className="space-y-3 p-4">

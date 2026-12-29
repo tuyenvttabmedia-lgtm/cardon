@@ -315,8 +315,8 @@ export class EsimOrderService {
             'companyName, taxCode, address, and invoiceEmail are required when invoiceRequired is true',
           );
         }
-        if (!/^\d{10}(-\d{3})?$/.test(invoiceMetadata.taxCode)) {
-          throw new BadRequestException('taxCode must be a valid Vietnam MST (10 digits or 10-3 branch)');
+        if (!/^(\d{10}(-\d{3})?|\d{12})$/.test(invoiceMetadata.taxCode)) {
+          throw new BadRequestException('taxCode must be a valid Vietnam MST (10 or 12 digits, or 10-3 branch)');
         }
       }
       const created = await this.orderRepository.createWithTransaction(tx, {
