@@ -12,6 +12,7 @@ import { OrderPaymentStatus, Prisma, ProductVariantType, UserRole } from '@prism
 import { Decimal } from '@prisma/client/runtime/library';
 import { ErrorCode } from '../../common/constants/error-codes.constants';
 import { AppHttpException } from '../../common/exceptions/app-http.exception';
+import { exactInsensitiveFilter } from '../../common/utils/exact-insensitive-match.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { calculateCustomerPaid, calculateProfit } from '../payment/entities/payment-fee.engine';
@@ -502,7 +503,7 @@ export class EsimOrderService {
       buyer.userId != null && buyer.userId !== ''
         ? { userId: buyer.userId }
         : buyer.guestEmail
-          ? { guestEmail: { equals: buyer.guestEmail, mode: 'insensitive' as const } }
+          ? { guestEmail: exactInsensitiveFilter(buyer.guestEmail) }
           : null;
     if (!identity) {
       return { ordersPaidToday: 0, usdPaidToday: 0 };
