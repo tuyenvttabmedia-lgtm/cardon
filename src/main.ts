@@ -4,9 +4,10 @@ import { NestFactory } from '@nestjs/core';
 import { RequestMethod } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { createPublicUploadsRouter } from './common/http/public-uploads.middleware';
 import { getAppProcessRole, shouldRegisterHttp } from './config/process-role';
 import { AppLoggerService } from './logger/app-logger.service';
 
@@ -65,30 +66,14 @@ async function bootstrap(): Promise<void> {
 
   );
 
-  // W2: support attachments are authenticated-only (legacy + new files).
-  app.use('/uploads/support', (_req: Request, res: Response) => {
-    res.status(401).json({
-      success: false,
-      error: { message: 'Authentication required for support attachments' },
-    });
-  });
-
-  // B4: KYC documents are private — never served by public static (download via authenticated
-  // API only). Files stay on disk under uploads/kyc; only the static route is closed.
-  app.use('/uploads/kyc', (_req: Request, res: Response) => {
-    res.status(401).json({
-      success: false,
-      error: { message: 'Authentication required for KYC documents' },
-    });
-  });
-
   // Public CMS media is embedded by web + admin (different origins). Helmet defaults
   // CORP to same-origin which blocks favicons/images on admin.cardon.vn.
   app.use('/uploads', (_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     next();
   });
-  app.use('/uploads', express.static(join(process.cwd(), 'uploads')));
+  // Support, KYC and investigation files stay on disk but are served only by authenticated APIs.
+  app.use('/uploads', createPublicUploadsRouter(join(process.cwd(), 'uploads')));
 
 
 
