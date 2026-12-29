@@ -8,6 +8,10 @@ import {
   PaymentSettlementType,
   Prisma,
 } from '@prisma/client';
+import {
+  exactInsensitiveFilter,
+  isExactInsensitiveMatch,
+} from '../../../common/utils/exact-insensitive-match.util';
 import { PrismaService } from '../../../database/prisma.service';
 import { ACTIVE_ORDER_WHERE } from '../entities/order.constants';
 
@@ -128,31 +132,45 @@ export class OrderRepository {
     });
   }
 
-  findByCodeForGuest(orderCode: string, guestEmail: string) {
-    return this.prisma.order.findFirst({
+  async findByCodeForGuest(orderCode: string, guestEmail: string) {
+    const order = await this.prisma.order.findFirst({
       where: {
         ...ACTIVE_ORDER_WHERE,
         // Guest lookup must not open account-owned orders via user.email.
         isGuestOrder: true,
         userId: null,
-        orderCode: { equals: orderCode.trim(), mode: 'insensitive' },
-        guestEmail: { equals: guestEmail.trim(), mode: 'insensitive' },
+        orderCode: exactInsensitiveFilter(orderCode),
+        guestEmail: exactInsensitiveFilter(guestEmail),
       },
       include: ORDER_INCLUDE,
     });
+    return this.keepExactGuestMatch(order, guestEmail, orderCode);
   }
 
-  findByCodeForGuestWithCards(orderCode: string, guestEmail: string) {
-    return this.prisma.order.findFirst({
+  async findByCodeForGuestWithCards(orderCode: string, guestEmail: string) {
+    const order = await this.prisma.order.findFirst({
       where: {
         ...ACTIVE_ORDER_WHERE,
         isGuestOrder: true,
         userId: null,
-        orderCode: { equals: orderCode.trim(), mode: 'insensitive' },
-        guestEmail: { equals: guestEmail.trim(), mode: 'insensitive' },
+        orderCode: exactInsensitiveFilter(orderCode),
+        guestEmail: exactInsensitiveFilter(guestEmail),
       },
       include: ORDER_INCLUDE_WITH_CARDS,
     });
+    return this.keepExactGuestMatch(order, guestEmail, orderCode);
+  }
+
+  private keepExactGuestMatch<T extends { orderCode: string; guestEmail: string | null }>(
+    order: T | null,
+    guestEmail: string,
+    orderCode?: string,
+  ): T | null {
+    if (!order || !isExactInsensitiveMatch(order.guestEmail, guestEmail)) return null;
+    if (orderCode !== undefined && !isExactInsensitiveMatch(order.orderCode, orderCode)) {
+      return null;
+    }
+    return order;
   }
 
   findByIdForUserWithCards(id: string, userId: string) {
@@ -170,17 +188,18 @@ export class OrderRepository {
     return this.findByCodeForGuestWithCards(orderCode, guestEmail);
   }
 
-  findByIdForGuestWithDelivery(orderId: string, guestEmail: string) {
-    return this.prisma.order.findFirst({
+  async findByIdForGuestWithDelivery(orderId: string, guestEmail: string) {
+    const order = await this.prisma.order.findFirst({
       where: {
         id: orderId,
         ...ACTIVE_ORDER_WHERE,
         isGuestOrder: true,
         userId: null,
-        guestEmail: { equals: guestEmail.trim(), mode: 'insensitive' },
+        guestEmail: exactInsensitiveFilter(guestEmail),
       },
       include: ORDER_INCLUDE_WITH_CARDS,
     });
+    return this.keepExactGuestMatch(order, guestEmail);
   }
 
   findAiraloPackageByCode(providerPackageId: string) {
