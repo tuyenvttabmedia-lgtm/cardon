@@ -1,6 +1,11 @@
 import { randomUUID } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
-import { ResolvedEInvoiceSettings, missingCredentialFields, seriesFlags } from '../entities/einvoice-settings';
+import {
+  ResolvedEInvoiceSettings,
+  missingCredentialFields,
+  sameSeriesTemplate,
+  seriesFlags,
+} from '../entities/einvoice-settings';
 import { classifyMisaError } from '../entities/misa-error.classifier';
 import { MisaInvoiceData } from '../entities/misa-invoice.builder';
 
@@ -43,6 +48,7 @@ export interface MisaStatusItem {
   refId: string | null;
   invNo: string | null;
   invDate: string | null;
+  invSeries: string | null;
   publishStatus: number | null;
   sendTaxStatus: number | null;
   errorCode: string | null;
@@ -75,6 +81,22 @@ function str(value: unknown): string | null {
   return s ? s : null;
 }
 
+/** The draft API returns ErrorCode as a list of codes. */
+function errorCodeOf(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const code = str(entry);
+      if (code) return code;
+    }
+    return null;
+  }
+  return str(value);
+}
+
+function descriptionOf(body: unknown): string | null {
+  return str(pickField(body, 'DescriptionErrorCode')) ?? str(pickField(body, 'ErrorDescription'));
+}
+
 function num(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
@@ -102,13 +124,13 @@ export function parsePublishResponse(body: unknown): MisaPublishResult {
     invNo: str(pickField(row, 'InvNo')),
     invSeries: str(pickField(row, 'InvSeries')),
     invDate: str(pickField(row, 'InvDate'))?.slice(0, 10) ?? null,
-    errorCode: str(pickField(row, 'ErrorCode')),
-    description: str(pickField(row, 'DescriptionErrorCode')),
+    errorCode: errorCodeOf(pickField(row, 'ErrorCode')),
+    description: descriptionOf(row),
   }));
   return {
     success: pickField(body, 'Success') === true,
-    errorCode: str(pickField(body, 'ErrorCode')),
-    description: str(pickField(body, 'DescriptionErrorCode')),
+    errorCode: errorCodeOf(pickField(body, 'ErrorCode')),
+    description: descriptionOf(body),
     items,
     raw: body,
   };
@@ -123,8 +145,8 @@ export function parseDraftResponse(body: unknown): MisaDraftResult {
       : [];
   return {
     success: pickField(body, 'Success') === true,
-    errorCode: str(pickField(body, 'ErrorCode')),
-    description: str(pickField(body, 'DescriptionErrorCode')),
+    errorCode: errorCodeOf(pickField(body, 'ErrorCode')),
+    description: descriptionOf(body),
     errors,
     raw: body,
   };
@@ -136,9 +158,10 @@ export function parseStatusResponse(body: unknown): MisaStatusItem[] {
     refId: str(pickField(row, 'RefID')),
     invNo: str(pickField(row, 'InvNo')),
     invDate: str(pickField(row, 'InvDate'))?.slice(0, 10) ?? null,
+    invSeries: str(pickField(row, 'InvSeries')),
     publishStatus: num(pickField(row, 'PublishStatus') ?? pickField(row, 'StatusCode')),
     sendTaxStatus: num(pickField(row, 'SendTaxStatus')),
-    errorCode: str(pickField(row, 'ErrorCode')),
+    errorCode: errorCodeOf(pickField(row, 'ErrorCode')),
     raw: row,
   }));
 }
@@ -197,6 +220,13 @@ export function describeShape(value: unknown): string {
       .join(', ');
   }
   return String(value);
+}
+
+/** meInvoice web PublishStatus: 4 waiting for tax code, 6 code granted, 7 code refused. */
+const WEB_PUBLISHED_STATUSES = new Set([4, 6, 7]);
+
+function vietnamYear(now: Date = new Date()): number {
+  return new Date(now.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear();
 }
 
 @Injectable()
@@ -269,9 +299,8 @@ export class MisaMeinvoiceClient {
       this.logger.log(`MISA invoiceweb token: ${this.webTokenShape}`);
     }
     if (pickField(body, 'Success') !== true || !token) {
-      const code = str(pickField(body, 'ErrorCode')) ?? 'LOGIN_FAILED';
-      const detail =
-        str(pickField(body, 'DescriptionErrorCode')) ?? str(pickField(body, 'Errors')) ?? null;
+      const code = errorCodeOf(pickField(body, 'ErrorCode')) ?? 'LOGIN_FAILED';
+      const detail = descriptionOf(body) ?? str(pickField(body, 'Errors')) ?? null;
       if (web) this.webLoginFailure = { key, at: Date.now(), code };
       else this.lastLoginFailure = { key, at: Date.now(), code };
       throw new MisaApiError(
@@ -297,7 +326,7 @@ export class MisaMeinvoiceClient {
       query: {
         invoiceWithCode: String(flags.invoiceWithCode),
         ticket: 'false',
-        year: String(year ?? new Date().getFullYear()),
+        year: String(year ?? vietnamYear()),
       },
     });
     this.assertSuccess(body);
@@ -314,7 +343,7 @@ export class MisaMeinvoiceClient {
       return this.templateIdCache.id;
     }
     const templates = await this.getTemplates(settings);
-    const match = templates.find((t) => str(pickField(t, 'InvSeries'))?.toUpperCase() === settings.invSeries);
+    const match = templates.find((t) => sameSeriesTemplate(str(pickField(t, 'InvSeries')) ?? '', settings.invSeries));
     const id = match ? str(pickField(match, 'IPTemplateID')) : null;
     if (!id) {
       throw new MisaApiError(
@@ -426,6 +455,27 @@ export class MisaMeinvoiceClient {
     return parseStatusResponse(body);
   }
 
+  /** Published invoices created from meInvoice web drafts, looked up by RefID. */
+  async webPublished(settings: ResolvedEInvoiceSettings, refIds: string[]): Promise<MisaStatusItem[]> {
+    const flags = seriesFlags(settings.invSeries);
+    const body = await this.authorized(settings, 'POST', '/invoiceweb/getlist', {
+      query: { invoiceWithCode: String(flags.invoiceWithCode) },
+      body: refIds,
+      headers: { TaxCode: settings.taxCode },
+      web: true,
+    });
+    this.assertSuccess(body);
+    return parseStatusResponse(body)
+      .filter(
+        (row) => WEB_PUBLISHED_STATUSES.has(row.publishStatus ?? -1) && row.transactionId && /^\d+$/.test(row.invNo ?? ''),
+      )
+      .map((row) => ({
+        ...row,
+        publishStatus: 1,
+        sendTaxStatus: num(pickField(row.raw, 'SendToTaxStatus')),
+      }));
+  }
+
   async downloadPdf(settings: ResolvedEInvoiceSettings, transactionId: string): Promise<Buffer> {
     const flags = seriesFlags(settings.invSeries);
     const body = await this.authorized(settings, 'POST', '/invoice/Download', {
@@ -447,8 +497,8 @@ export class MisaMeinvoiceClient {
 
   private assertSuccess(body: unknown): void {
     if (pickField(body, 'Success') !== true) {
-      const code = str(pickField(body, 'ErrorCode')) ?? 'UNKNOWN';
-      const desc = str(pickField(body, 'DescriptionErrorCode')) ?? str(pickField(body, 'Errors')) ?? code;
+      const code = errorCodeOf(pickField(body, 'ErrorCode')) ?? 'UNKNOWN';
+      const desc = descriptionOf(body) ?? str(pickField(body, 'Errors')) ?? code;
       throw new MisaApiError(code, desc);
     }
   }
@@ -468,7 +518,7 @@ export class MisaMeinvoiceClient {
           body: options.body,
           headers: { ...(options.headers ?? {}), Authorization: `Bearer ${token}` },
         });
-        const code = str(pickField(body, 'ErrorCode'));
+        const code = errorCodeOf(pickField(body, 'ErrorCode'));
         if (attempt === 0 && pickField(body, 'Success') !== true && classifyMisaError(code) === 'AUTH') {
           this.clearToken();
           continue;
@@ -522,6 +572,10 @@ export class MisaMeinvoiceClient {
       body = text ? JSON.parse(text) : null;
     } catch {
       body = null;
+    }
+    const bodyCode = errorCodeOf(pickField(body, 'ErrorCode'));
+    if (response.status >= 400 && (bodyCode === 'KeyBlocked' || bodyCode === 'KeyPermanentlyBlocked')) {
+      throw new MisaApiError(bodyCode, descriptionOf(body) ?? bodyCode, response.status);
     }
     if (response.status === 429) {
       throw new MisaApiError('TooManyRequests', 'MISA giới hạn tần suất (429)', 429);

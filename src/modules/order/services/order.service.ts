@@ -113,8 +113,8 @@ export class OrderService {
         );
       }
       const taxCode = dto.taxCode.trim().replace(/\s+/g, '');
-      if (!/^\d{10}(-\d{3})?$/.test(taxCode)) {
-        throw new BadRequestException('taxCode must be a valid Vietnam MST (10 digits or 10-3 branch)');
+      if (!/^(\d{10}(-\d{3})?|\d{12})$/.test(taxCode)) {
+        throw new BadRequestException('taxCode must be a valid Vietnam MST (10 or 12 digits, or 10-3 branch)');
       }
       dto.taxCode = taxCode;
       dto.companyName = dto.companyName.trim();

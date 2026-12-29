@@ -4,6 +4,7 @@ import { AuditService } from '../../auth/audit.service';
 import { SETTINGS_AUDIT_ACTION } from '../../settings/entities/settings.constants';
 import { SettingsRepository } from '../../settings/repositories/settings.repository';
 import { SettingsEncryptionService } from '../../settings/services/settings-encryption.service';
+import { SettingsStoreService } from '../../settings/services/settings-store.service';
 import { UpdateEInvoiceSettingsDto } from '../dto/einvoice.dto';
 import {
   EINVOICE_LINES,
@@ -34,6 +35,7 @@ export class EInvoiceSettingsService {
     private readonly repository: SettingsRepository,
     private readonly encryption: SettingsEncryptionService,
     private readonly audit: AuditService,
+    private readonly store: SettingsStoreService,
   ) {}
 
   async getStored(): Promise<StoredEInvoiceSettings> {
@@ -92,6 +94,7 @@ export class EInvoiceSettingsService {
       invSeries: resolved.invSeries,
       invTemplateNo: resolved.invTemplateNo,
       sendEmail: resolved.sendEmail,
+      showOrderCode: resolved.showOrderCode,
       buyerFullName: resolved.buyerFullName,
       paymentMethodName: resolved.paymentMethodName,
       startFrom: resolved.startFrom,
@@ -131,15 +134,16 @@ export class EInvoiceSettingsService {
       invSeries: dto.invSeries !== undefined ? dto.invSeries.trim().toUpperCase() : current.invSeries,
       invTemplateNo,
       sendEmail: dto.sendEmail ?? current.sendEmail ?? true,
+      showOrderCode: dto.showOrderCode ?? current.showOrderCode ?? true,
       buyerFullName: dto.buyerFullName !== undefined ? dto.buyerFullName.trim() : current.buyerFullName,
       paymentMethodName:
         dto.paymentMethodName !== undefined ? dto.paymentMethodName.trim() : current.paymentMethodName,
-      // First switch-on fixes the cut-over: older orders are never auto-invoiced.
-      startFrom: current.startFrom ?? (enabled ? new Date().toISOString() : undefined),
+      startFrom: this.nextStartFrom(dto.startFrom, current.startFrom, enabled),
       lines,
     };
 
     await this.repository.upsert(EINVOICE_SETTINGS_KEY, next as Prisma.InputJsonValue);
+    await this.store.reload();
     await this.audit.recordEvent({
       actorId: adminId,
       action: SETTINGS_AUDIT_ACTION,
@@ -151,9 +155,27 @@ export class EInvoiceSettingsService {
         enabled: next.enabled,
         dryRun: next.dryRun,
         issueMode: next.issueMode,
+        startFrom: next.startFrom ?? null,
       },
     });
     return this.getAdminView();
+  }
+
+  /** Admin may schedule the cut-over; otherwise the first switch-on fixes it. */
+  private nextStartFrom(requested: string | undefined, current: string | undefined, enabled: boolean) {
+    if (requested) return new Date(requested).toISOString();
+    const kept = requested === '' ? undefined : current;
+    return kept ?? (enabled ? new Date().toISOString() : undefined);
+  }
+
+  async recordAction(adminId: string, orderId: string, action: string, metadata: Record<string, unknown>): Promise<void> {
+    await this.audit.recordEvent({
+      actorId: adminId,
+      action: `EINVOICE_${action}`,
+      targetType: AuditTargetType.ORDER,
+      targetId: orderId,
+      metadata,
+    });
   }
 
   private mergeSecret(plain: string | undefined, currentEnc: string | undefined): string | undefined {

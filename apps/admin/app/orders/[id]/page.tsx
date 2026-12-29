@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 
 import { RequirePermission } from '@/components/layout/AdminShell';
 
+import { OrderInvoiceInfo } from '@/components/orders/OrderInvoiceInfo';
 import { Badge, Card, ErrorMessage, statusTone } from '@/components/ui/Display';
 
 import { Dialog } from '@/components/ui/Dialog';
@@ -461,6 +462,8 @@ export default function OrderDetailPage() {
               </p>
 
             </div>
+
+            <OrderInvoiceInfo invoice={detail.overview.invoice} />
 
             {detail.paymentTrace?.length > 0 && !isEsimOrder(detail) && (
               <div className="rounded-lg border border-sky-100 bg-sky-50/60 p-4 text-sm">

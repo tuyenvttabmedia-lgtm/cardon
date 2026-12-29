@@ -3,13 +3,17 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Card, ErrorMessage } from '@/components/ui/Display';
-import { Button, Input, Select } from '@/components/ui/Form';
+import { Button, Input, Label, Select } from '@/components/ui/Form';
 import { useAuth } from '@/hooks/useAuth';
 import { vi } from '@/lib/i18n/vi';
 import { ApiClientError, einvoiceAdminApi } from '@/services/api-client';
 import {
+  EINVOICE_RESOLVED_CODES,
   EINVOICE_STATUS_LABELS,
+  TAX_STATUS_LABELS,
+  type EInvoiceCorrectionForm,
   type EInvoiceDocument,
+  type EInvoiceResolution,
   type EInvoiceGapList,
   type EInvoicePreview,
   type EInvoiceStatus,
@@ -36,6 +40,218 @@ function errorText(err: unknown) {
   return err instanceof ApiClientError ? err.message : vi.app.requestFailed;
 }
 
+function isResolved(doc: EInvoiceDocument) {
+  return Boolean(doc.lastErrorCode && EINVOICE_RESOLVED_CODES.includes(doc.lastErrorCode));
+}
+
+function isEditable(doc: EInvoiceDocument) {
+  return ['NEEDS_REVIEW', 'SKIPPED', 'DRY_RUN'].includes(doc.status) && !isResolved(doc);
+}
+
+function taxStatusLabel(doc: EInvoiceDocument): string | null {
+  if (doc.status !== 'ISSUED' || !doc.lastResponse || typeof doc.lastResponse !== 'object') return null;
+  const raw = doc.lastResponse as Record<string, unknown>;
+  const value = raw.SendTaxStatus ?? raw.sendTaxStatus;
+  return value == null ? null : (TAX_STATUS_LABELS[Number(value)] ?? null);
+}
+
+function CorrectionEditor({
+  doc,
+  initial,
+  onClose,
+  onSaved,
+}: {
+  doc: EInvoiceDocument;
+  initial: EInvoiceCorrectionForm;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [form, setForm] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (patch: Partial<EInvoiceCorrectionForm>) => setForm((prev) => ({ ...prev, ...patch }));
+
+  async function save(requeue: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      await einvoiceAdminApi.correct(doc.id, {
+        buyerKind: form.buyerKind,
+        invDate: form.invDate,
+        ...(form.canReallocate ? { reallocate: form.reallocate === true } : {}),
+        ...(form.buyerKind === 'company'
+          ? {
+              companyName: form.companyName.trim(),
+              taxCode: form.taxCode.trim(),
+              address: form.address.trim(),
+              invoiceEmail: form.invoiceEmail.trim(),
+            }
+          : {}),
+      });
+      if (requeue) await einvoiceAdminApi.requeue(doc.id);
+      await onSaved();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const field = (key: 'companyName' | 'taxCode' | 'address' | 'invoiceEmail', label: string) => (
+    <div>
+      <Label>{label}</Label>
+      <Input className="mt-1" aria-label={label} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+    </div>
+  );
+
+  return (
+    <Card className="space-y-3">
+      <div className="text-sm font-semibold">Sửa hóa đơn — {doc.order.orderCode}</div>
+      {error && <ErrorMessage message={error} />}
+      <div className="grid gap-3 md:grid-cols-2">
+        <div>
+          <Label>Người mua</Label>
+          <Select
+            className="mt-1"
+            aria-label="Người mua"
+            value={form.buyerKind}
+            onChange={(e) => set({ buyerKind: e.target.value === 'company' ? 'company' : 'consumer' })}
+          >
+            <option value="consumer">Người tiêu dùng</option>
+            <option value="company">Doanh nghiệp / hộ kinh doanh</option>
+          </Select>
+        </div>
+        <div>
+          <Label>Ngày hóa đơn</Label>
+          <div className="mt-1 flex flex-wrap gap-2">
+            <Input
+              type="date"
+              className="max-w-[11rem]"
+              aria-label="Ngày hóa đơn"
+              min={form.minInvDate}
+              max={form.maxInvDate}
+              value={form.invDate}
+              onChange={(e) => set({ invDate: e.target.value })}
+            />
+            <Button size="sm" variant="secondary" onClick={() => set({ invDate: form.maxInvDate })}>
+              Hôm nay
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => set({ invDate: '' })}>
+              Theo ngày giao
+            </Button>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">Đang dùng: {initial.effectiveInvDate}. Để trống = ngày giao hàng.</p>
+        </div>
+        {form.buyerKind === 'company' && (
+          <>
+            {field('companyName', 'Tên công ty')}
+            {field('taxCode', 'Mã số thuế')}
+            {field('address', 'Địa chỉ')}
+            {field('invoiceEmail', 'Email nhận hóa đơn')}
+          </>
+        )}
+      </div>
+      {form.canReallocate && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={form.reallocate === true}
+            onChange={(e) => set({ reallocate: e.target.checked })}
+          />
+          Phân bổ lại số tiền khách đã trả vào các dòng hàng để khớp tổng hóa đơn
+        </label>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy} onClick={() => void save(true)}>
+          Lưu và đưa vào chờ
+        </Button>
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void save(false)}>
+          Chỉ lưu
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>
+          Đóng
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function ResolveEditor({
+  doc,
+  onClose,
+  onSaved,
+}: {
+  doc: EInvoiceDocument;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [resolution, setResolution] = useState<EInvoiceResolution['resolution']>('MANUAL_HANDLED');
+  const [invNo, setInvNo] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await einvoiceAdminApi.resolve(doc.id, {
+        resolution,
+        ...(note.trim() ? { note: note.trim() } : {}),
+        ...(resolution === 'MANUAL_HANDLED' && invNo.trim() ? { invNo: invNo.trim() } : {}),
+      });
+      await onSaved();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="space-y-3">
+      <div className="text-sm font-semibold">Đóng hóa đơn — {doc.order.orderCode}</div>
+      <p className="text-xs text-slate-500">
+        Sau khi đóng, hệ thống không gửi hóa đơn này sang MISA nữa và không tính vào đối soát. Thao tác này không sửa
+        hay xóa gì trên MISA.
+      </p>
+      {error && <ErrorMessage message={error} />}
+      <div className="grid gap-3 md:grid-cols-2">
+        <div>
+          <Label>Cách xử lý</Label>
+          <Select
+            className="mt-1"
+            aria-label="Cách xử lý"
+            value={resolution}
+            onChange={(e) => setResolution(e.target.value === 'CANCELLED' ? 'CANCELLED' : 'MANUAL_HANDLED')}
+          >
+            <option value="MANUAL_HANDLED">Đã xử lý thủ công trên MISA</option>
+            <option value="CANCELLED">Hủy, không xuất hóa đơn</option>
+          </Select>
+        </div>
+        {resolution === 'MANUAL_HANDLED' && (
+          <div>
+            <Label>Số hóa đơn đã xuất (nếu có)</Label>
+            <Input className="mt-1" aria-label="Số hóa đơn đã xuất" value={invNo} onChange={(e) => setInvNo(e.target.value)} />
+          </div>
+        )}
+        <div className="md:col-span-2">
+          <Label>Ghi chú</Label>
+          <Input className="mt-1" aria-label="Ghi chú" value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" disabled={busy} onClick={() => void save()}>
+          Xác nhận đóng
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>
+          Quay lại
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 export function FinanceEInvoicePanel() {
   const { user, can } = useAuth();
   const canManage = can('finance.manage');
@@ -52,6 +268,11 @@ export function FinanceEInvoicePanel() {
   const [orderCode, setOrderCode] = useState('');
   const [preview, setPreview] = useState<EInvoicePreview | null>(null);
   const [gaps, setGaps] = useState<EInvoiceGapList | null>(null);
+  const [editor, setEditor] = useState<
+    | { kind: 'correct'; doc: EInvoiceDocument; form: EInvoiceCorrectionForm }
+    | { kind: 'resolve'; doc: EInvoiceDocument }
+    | null
+  >(null);
   const pageSize = 20;
 
   const load = useCallback(async () => {
@@ -86,6 +307,23 @@ export function FinanceEInvoicePanel() {
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function openCorrection(doc: EInvoiceDocument) {
+    setBusyId(doc.id);
+    setError(null);
+    try {
+      setEditor({ kind: 'correct', doc, form: await einvoiceAdminApi.correctionForm(doc.id) });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function editorSaved() {
+    setEditor(null);
+    await load();
   }
 
   async function runPreview() {
@@ -231,6 +469,19 @@ export function FinanceEInvoicePanel() {
         )}
       </Card>
 
+      {editor?.kind === 'correct' && (
+        <CorrectionEditor
+          key={editor.doc.id}
+          doc={editor.doc}
+          initial={editor.form}
+          onClose={() => setEditor(null)}
+          onSaved={editorSaved}
+        />
+      )}
+      {editor?.kind === 'resolve' && (
+        <ResolveEditor key={editor.doc.id} doc={editor.doc} onClose={() => setEditor(null)} onSaved={editorSaved} />
+      )}
+
       <Card className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -293,10 +544,13 @@ export function FinanceEInvoicePanel() {
                   <td className="py-2 pr-3">
                     <Badge tone={STATUS_TONE[doc.status]}>{EINVOICE_STATUS_LABELS[doc.status]}</Badge>
                     {doc.attempts > 0 && <div className="mt-1 text-xs text-slate-500">Lần thử: {doc.attempts}</div>}
+                    {taxStatusLabel(doc) && <div className="mt-1 text-xs text-slate-600">{taxStatusLabel(doc)}</div>}
                   </td>
                   <td className="py-2 pr-3 font-mono text-xs">
-                    {doc.invNo ? `${doc.invSeries ?? ''} · ${doc.invNo}` : '—'}
-                    {doc.invDate && <div className="text-slate-500">{doc.invDate}</div>}
+                    {doc.invNo ? `${doc.invSeries ?? ''} · ${doc.invNo}` : (doc.invSeries ?? '—')}
+                    {(doc.invDate || typeof doc.payload?.InvDate === 'string') && (
+                      <div className="text-slate-500">{doc.invDate ?? String(doc.payload.InvDate)}</div>
+                    )}
                   </td>
                   <td className="py-2 pr-3 text-right">{vnd(doc.totalAmountWithoutVat)}</td>
                   <td className="py-2 pr-3 text-right">{vnd(doc.totalVatAmount)}</td>
@@ -314,14 +568,58 @@ export function FinanceEInvoicePanel() {
                       <Button size="sm" variant="ghost" onClick={() => setSelected(selected?.id === doc.id ? null : doc)}>
                         Dữ liệu
                       </Button>
-                      {canManage && ['NEEDS_REVIEW', 'SKIPPED', 'DRY_RUN'].includes(doc.status) && (
+                      {canManage && isEditable(doc) && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => void act(doc.id, () => einvoiceAdminApi.requeue(doc.id))}
+                          >
+                            Đưa vào chờ
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => void openCorrection(doc)}
+                          >
+                            Sửa
+                          </Button>
+                        </>
+                      )}
+                      {doc.status === 'DRAFTED' && (
                         <Button
                           size="sm"
                           variant="secondary"
                           disabled={busyId === doc.id}
-                          onClick={() => void act(doc.id, () => einvoiceAdminApi.requeue(doc.id))}
+                          onClick={() => void act(doc.id, () => einvoiceAdminApi.refreshStatus(doc.id))}
                         >
-                          Đưa vào chờ
+                          Đồng bộ MISA
+                        </Button>
+                      )}
+                      {canManage && doc.status === 'DRAFTED' && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busyId === doc.id}
+                          onClick={() => {
+                            if (window.confirm(`Mở lại hóa đơn nháp của ${doc.order.orderCode}? Chỉ làm khi nháp cũ đã bị xóa trên MISA.`)) {
+                              void act(doc.id, () => einvoiceAdminApi.reopenDraft(doc.id));
+                            }
+                          }}
+                        >
+                          Mở lại
+                        </Button>
+                      )}
+                      {canManage && (isEditable(doc) || doc.status === 'DRAFTED') && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busyId === doc.id}
+                          onClick={() => setEditor({ kind: 'resolve', doc })}
+                        >
+                          Đóng HĐ
                         </Button>
                       )}
                       {canManage && doc.status === 'PENDING' && (

@@ -18,6 +18,17 @@ import {
 
 const VAT_OPTIONS = [0, 5, 8, 10];
 
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** datetime-local value in Vietnam time. */
+function toVnInput(iso: string | null): string {
+  return iso ? new Date(Date.parse(iso) + VN_OFFSET_MS).toISOString().slice(0, 16) : '';
+}
+
+function fromVnInput(value: string): string {
+  return value ? new Date(`${value}:00+07:00`).toISOString() : '';
+}
+
 function errorText(err: unknown) {
   return err instanceof ApiClientError ? err.message : vi.app.requestFailed;
 }
@@ -31,11 +42,15 @@ export default function EInvoiceSettingsPage() {
   const [busy, setBusy] = useState(false);
   const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
   const [flowResult, setFlowResult] = useState<DraftFlowResult | null>(null);
+  const [startInput, setStartInput] = useState('');
 
   useEffect(() => {
     einvoiceAdminApi
       .getSettings()
-      .then(setForm)
+      .then((settings) => {
+        setForm(settings);
+        setStartInput(toVnInput(settings.startFrom));
+      })
       .catch((err) => setError(errorText(err)));
   }, []);
 
@@ -58,7 +73,17 @@ export default function EInvoiceSettingsPage() {
     if (form.issueMode === 'PUBLISH' && !window.confirm('Chế độ PHÁT HÀNH LUÔN: hóa đơn gửi sang MISA sẽ được ký và phát hành (có giá trị pháp lý). Tiếp tục lưu?')) {
       return;
     }
-    if (form.enabled && !form.dryRun && form.issueMode === 'PUBLISH' && !window.confirm('Bật phát hành THẬT: MISA sẽ xuất hóa đơn có giá trị pháp lý cho đơn mới. Tiếp tục?')) {
+    const startChanged = startInput !== toVnInput(form.startFrom);
+    const nextStart = fromVnInput(startInput);
+    if (
+      startChanged &&
+      nextStart &&
+      Date.parse(nextStart) < Date.now() - 60 * 60 * 1000 &&
+      !window.confirm('Mốc bắt đầu nằm trong quá khứ: các đơn tạo từ mốc đó sẽ được xuất hóa đơn bù. Tiếp tục?')
+    ) {
+      return;
+    }
+    if (form.enabled && !form.dryRun && form.issueMode === 'PUBLISH' && !window.confirm('Bật phát hành THẬT: MISA sẽ xuất hóa đơn có giá trị pháp lý cho các đơn từ mốc bắt đầu, gồm cả hóa đơn đang ở trạng thái Chạy thử. Tiếp tục?')) {
       return;
     }
     setBusy(true);
@@ -76,6 +101,8 @@ export default function EInvoiceSettingsPage() {
         invSeries: form.invSeries,
         invTemplateNo: form.invTemplateNo,
         sendEmail: form.sendEmail,
+        showOrderCode: form.showOrderCode !== false,
+        ...(startChanged ? { startFrom: nextStart } : {}),
         buyerFullName: form.buyerFullName,
         paymentMethodName: form.paymentMethodName,
         lines: form.lines,
@@ -83,6 +110,7 @@ export default function EInvoiceSettingsPage() {
         ...(password ? { password } : {}),
       });
       setForm(next);
+      setStartInput(toVnInput(next.startFrom));
       setClientSecret('');
       setPassword('');
       setSaved(true);
@@ -171,10 +199,27 @@ export default function EInvoiceSettingsPage() {
               </span>
             </span>
           </label>
+          <div>
+            <Label>Mốc bắt đầu xuất hóa đơn (giờ Việt Nam)</Label>
+            <Input
+              type="datetime-local"
+              className="mt-1 max-w-xs"
+              aria-label="Mốc bắt đầu xuất hóa đơn"
+              value={startInput}
+              onChange={(e) => setStartInput(e.target.value)}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Chỉ xuất cho đơn tạo từ thời điểm này. Có thể hẹn trước (vd 01/01/2027 00:00): hệ thống chờ đến giờ đó mới
+              chạy và mới hiện ô lấy hóa đơn. Để trống thì lấy lúc bật.
+            </p>
+          </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.dryRun} onChange={(e) => patch('dryRun', e.target.checked)} />
-            Chạy thử nội bộ (dry run): chỉ lưu dữ liệu hóa đơn trong hệ thống, <b>không</b> gửi gì sang MISA — kể cả bản
-            nháp. <b>Bỏ tích</b> ô này để hệ thống tự tạo nháp trên MISA (muốn thử nhanh: dùng nút «Chạy thử luồng» bên dưới).
+            <span>
+              Chạy thử nội bộ (dry run): chỉ lưu dữ liệu hóa đơn trong hệ thống, <b>không</b> gửi gì sang MISA — kể cả
+              bản nháp. <b>Bỏ tích</b> ô này để hệ thống tự tạo nháp trên MISA (muốn thử nhanh: dùng nút «Chạy thử luồng»
+              bên dưới). Khi bỏ tích, các hóa đơn Chạy thử từ mốc bắt đầu sẽ được gửi sang MISA.
+            </span>
           </label>
           <div>
             <Label>Cách xuất hóa đơn khi gửi sang MISA</Label>
@@ -193,7 +238,15 @@ export default function EInvoiceSettingsPage() {
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.sendEmail} onChange={(e) => patch('sendEmail', e.target.checked)} />
-            MISA gửi email hóa đơn cho khách (email của đơn hàng)
+            MISA gửi email hóa đơn khi khách tích lấy hóa đơn (hóa đơn người tiêu dùng không gửi email)
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={form.showOrderCode !== false}
+              onChange={(e) => patch('showOrderCode', e.target.checked)}
+            />
+            In mã đơn hàng thành dòng ghi chú trên hóa đơn
           </label>
         </Card>
 
@@ -251,7 +304,7 @@ export default function EInvoiceSettingsPage() {
                 onChange={(e) => patch('invSeries', e.target.value.toUpperCase())}
                 placeholder="VD: 1C26TAA"
               />
-              <p className="mt-1 text-xs text-slate-500">Lấy từ “Kiểm tra kết nối” bên dưới. MISA tự đổi năm theo ngày hóa đơn.</p>
+              <p className="mt-1 text-xs text-slate-500">Lấy từ “Kiểm tra kết nối” bên dưới. Hệ thống tự đổi năm của ký hiệu theo ngày hóa đơn.</p>
             </div>
             <div>
               <Label>Mẫu số (InvTemplateNo)</Label>

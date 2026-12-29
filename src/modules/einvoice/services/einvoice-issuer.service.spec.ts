@@ -16,6 +16,11 @@ function orderRow(overrides: Record<string, unknown> = {}) {
     sellAmount: new Prisma.Decimal(99000),
     invoiceRequired: false,
     invoiceMetadata: {},
+    channel: 'B2C',
+    agentId: null,
+    paymentStatus: 'PAID',
+    fulfillmentStatus: 'COMPLETED',
+    deletedAt: null,
     user: null,
     orderEvents: [{ createdAt: new Date('2026-12-08T02:05:00Z'), eventType: 'CARD_DELIVERED' }],
     orderItems: [
@@ -87,10 +92,21 @@ function setup(stored: Record<string, unknown> = {}) {
       deletedAt: null,
     }),
     claimOne: jest.fn().mockResolvedValue(doc()),
+    acquireLease: jest.fn().mockResolvedValue(true),
+    releaseLease: jest.fn().mockResolvedValue(undefined),
+    promoteDryRuns: jest.fn().mockResolvedValue({ count: 0 }),
+    updateIfStatus: jest.fn().mockResolvedValue({ count: 1 }),
+    updateOrderInvoice: jest.fn().mockResolvedValue({}),
+    findDraftedToSync: jest.fn().mockResolvedValue([]),
+    findIssuedToCheck: jest.fn().mockResolvedValue([]),
+    findIssuedRefunded: jest.fn().mockResolvedValue([]),
+    wakePending: jest.fn().mockResolvedValue({ count: 0 }),
+    holdBeforeStart: jest.fn().mockResolvedValue({ count: 0 }),
   };
   const client = {
     publish: jest.fn(),
-    status: jest.fn(),
+    status: jest.fn().mockResolvedValue([]),
+    webPublished: jest.fn().mockResolvedValue([]),
     resolveDraftTemplateId: jest.fn().mockResolvedValue('TPL-1'),
     insertDrafts: jest.fn(),
     getToken: jest.fn().mockResolvedValue('tok'),
@@ -110,6 +126,8 @@ function setup(stored: Record<string, unknown> = {}) {
     }),
     getReconcileStamp: jest.fn().mockResolvedValue(null),
     setReconcileStamp: jest.fn().mockResolvedValue(undefined),
+    recordAction: jest.fn().mockResolvedValue(undefined),
+    update: jest.fn(async (_id: string, dto: { startFrom?: string }) => ({ ...settings, ...dto })),
   };
   const issuer = new EInvoiceIssuerService(
     repository as never,
@@ -340,7 +358,7 @@ describe('EInvoiceIssuerService', () => {
       expect(result.buyerOrderCode).toMatch(/^TEST-MAU-/);
       const sent = client.insertDrafts.mock.calls[0][1][0];
       expect(sent).toMatchObject({ InvoiceTemplateID: 'TPL-1', BuyerOrderCode: result.buyerOrderCode });
-      expect(sent.InvoiceDetails).toHaveLength(2);
+      expect(sent.InvoiceDetails.filter((d: { InventoryItemType: number }) => d.InventoryItemType === 0)).toHaveLength(2);
       expect(client.publish).not.toHaveBeenCalled();
       expect(repository.createDocument).not.toHaveBeenCalled();
       expect(repository.update).not.toHaveBeenCalled();
@@ -432,5 +450,252 @@ describe('EInvoiceIssuerService', () => {
     );
     await expect(issuer.requeue('doc-1')).rejects.toThrow('Không xuất lại');
     expect(repository.requeue).not.toHaveBeenCalled();
+  });
+
+  it('waits for a scheduled start date', async () => {
+    const { issuer, repository } = setup({ startFrom: '2999-01-01T00:00:00Z' });
+    expect((await issuer.runTick()).state).toBe('scheduled');
+    expect(repository.findEligibleOrders).not.toHaveBeenCalled();
+  });
+
+  it('does not run while another process holds the lease', async () => {
+    const { issuer, repository, client } = setup();
+    repository.acquireLease.mockResolvedValue(false);
+    expect((await issuer.runTick()).state).toBe('busy');
+    await expect(issuer.publishNow('doc-1')).rejects.toThrow('đang gửi hóa đơn');
+    expect(client.publish).not.toHaveBeenCalled();
+  });
+
+  it('moves rehearsal documents into the live queue', async () => {
+    const { issuer, repository } = setup();
+    repository.claimPending.mockReset().mockResolvedValue([]);
+    await issuer.runTick();
+    expect(repository.promoteDryRuns).toHaveBeenCalledWith(new Date('2026-12-01T00:00:00Z'));
+    expect(repository.releaseLease).toHaveBeenCalled();
+  });
+
+  it('does not publish when the order was refunded meanwhile', async () => {
+    const { issuer, repository, client } = setup();
+    repository.findOrderForInvoice.mockResolvedValue(orderRow({ paymentStatus: 'REFUNDED' }));
+    await issuer.runTick();
+    expect(client.publish).not.toHaveBeenCalled();
+    expect(lastUpdate(repository)).toMatchObject({
+      status: EInvoiceDocumentStatus.NEEDS_REVIEW,
+      lastErrorCode: 'ORDER_NOT_ELIGIBLE',
+    });
+  });
+
+  it('sends a bad invoice date to review instead of pausing everything', async () => {
+    const { issuer, repository, client } = setup();
+    client.publish.mockResolvedValue({
+      success: false,
+      errorCode: null,
+      description: null,
+      items: [{ refId: ORDER_ID, transactionId: null, invNo: null, invSeries: null, invDate: null, errorCode: 'InvalidInvoiceDate', description: 'sai ngày' }],
+      raw: {},
+    });
+    await issuer.runTick();
+    expect(lastUpdate(repository)).toMatchObject({
+      status: EInvoiceDocumentStatus.NEEDS_REVIEW,
+      lastErrorCode: 'InvalidInvoiceDate',
+    });
+    expect((await issuer.getPauseState()).paused).toBe(false);
+  });
+
+  it('does not mark issued when MISA returns no number or transaction id', async () => {
+    const { issuer, repository, client } = setup();
+    client.publish.mockResolvedValue({
+      success: true,
+      errorCode: null,
+      description: null,
+      items: [{ refId: ORDER_ID, transactionId: null, invNo: null, invSeries: null, invDate: null, errorCode: null, description: null }],
+      raw: {},
+    });
+    client.status.mockResolvedValue([]);
+    await issuer.runTick();
+    expect(lastUpdate(repository)).toMatchObject({ status: EInvoiceDocumentStatus.NEEDS_REVIEW });
+  });
+
+  it('alerts on unexpected skips only', async () => {
+    const { issuer, repository, alerts } = setup({ dryRun: true, lines: { PHONE_CARD: { enabled: false } } });
+    repository.findEligibleOrders.mockResolvedValue([orderRow()]);
+    await issuer.runTick();
+    expect(alerts.alert).not.toHaveBeenCalled();
+    repository.findEligibleOrders.mockResolvedValue([orderRow({ chargeCurrency: 'USD' })]);
+    await issuer.runTick();
+    expect(alerts.alert).toHaveBeenCalledWith('SKIPPED:CO100', expect.stringContaining('NON_VND_CURRENCY'));
+  });
+
+  it('matches the customer-paid amount when the customer bears the fee', async () => {
+    const { issuer, repository } = setup({ dryRun: true });
+    const base = orderRow();
+    repository.findEligibleOrders.mockResolvedValue([
+      orderRow({
+        sellAmount: new Prisma.Decimal(78 * 9_900),
+        customerPaid: new Prisma.Decimal(780_001),
+        orderItems: [{ ...base.orderItems[0], quantity: 78, unitPrice: new Prisma.Decimal(9_900) }],
+      }),
+    ]);
+    await issuer.runTick();
+    const created = repository.createDocument.mock.calls[0][0];
+    expect(created.status).toBe(EInvoiceDocumentStatus.DRY_RUN);
+    expect(Number(created.totalAmount)).toBe(780_001);
+  });
+
+  it('keeps the first delivery date when the delivery email is resent', async () => {
+    const { issuer, repository } = setup({ dryRun: true });
+    repository.findEligibleOrders.mockResolvedValue([
+      orderRow({
+        orderEvents: [
+          { createdAt: new Date('2026-12-08T02:05:00Z'), eventType: 'ORDER_DELIVERED' },
+          { createdAt: new Date('2026-12-10T02:05:00Z'), eventType: 'ORDER_DELIVERED' },
+        ],
+      }),
+    ]);
+    await issuer.runTick();
+    expect(repository.createDocument.mock.calls[0][0].payload.InvDate).toBe('2026-12-08');
+  });
+
+  it('names eSIM top-up invoices after the top-up package', async () => {
+    const { issuer, repository } = setup({ dryRun: true, lines: { ESIM: { enabled: true } } });
+    repository.findEligibleOrders.mockResolvedValue([
+      orderRow({
+        clientTrace: { esimLane: 'topup', packageId: 'kr-3gb', packageTitle: 'Korea 3GB' },
+        orderItems: [
+          {
+            quantity: 1,
+            unitPrice: new Prisma.Decimal(99000),
+            variant: {
+              sku: 'ESIM1',
+              name: '1GB',
+              type: 'ESIM',
+              faceValue: new Prisma.Decimal(99000),
+              product: { slug: 'esim-kr', name: 'eSIM Korea', homeService: 'ESIM' },
+            },
+            esimQuote: null,
+          },
+        ],
+      }),
+    ]);
+    await issuer.runTick();
+    expect(repository.createDocument.mock.calls[0][0].payload.OriginalInvoiceDetail[0]).toMatchObject({
+      ItemName: 'Gia hạn eSIM - Korea 3GB',
+      ItemCode: 'ESIM_TOPUP_kr-3gb',
+    });
+  });
+
+  it('monitor syncs published drafts and flags tax rejections and refunds', async () => {
+    const { issuer, repository, client, alerts } = setup();
+    repository.findIssuedRefunded.mockResolvedValue([doc({ id: 'r', status: 'ISSUED', order: { orderCode: 'CO9' } })]);
+    repository.findDraftedToSync.mockResolvedValue([doc({ id: 'd', status: 'DRAFTED' })]);
+    repository.findIssuedToCheck.mockResolvedValue([doc({ id: 'i', status: 'ISSUED', transactionId: 'TX2' })]);
+    client.status
+      .mockResolvedValueOnce([{ refId: ORDER_ID, transactionId: 'TX1', invNo: '1', publishStatus: 1, raw: {} }])
+      .mockResolvedValueOnce([{ transactionId: 'TX2', invNo: '2', sendTaxStatus: 3, raw: { SendTaxStatus: 3 } }]);
+    await issuer.maybeMonitor();
+    expect(repository.update).toHaveBeenCalledWith('r', expect.objectContaining({ lastErrorCode: 'ORDER_REFUNDED' }));
+    expect(repository.update).toHaveBeenCalledWith('d', expect.objectContaining({ status: 'ISSUED', transactionId: 'TX1' }));
+    expect(repository.update).toHaveBeenCalledWith('i', expect.objectContaining({ lastErrorCode: 'TAX_REJECTED' }));
+    expect(alerts.alert).toHaveBeenCalledWith('TAX_REJECTED:CO100', expect.any(String));
+  });
+
+  it('corrects buyer and date while keeping other order metadata', async () => {
+    const { issuer, repository } = setup();
+    repository.findById.mockResolvedValue(doc({ status: 'NEEDS_REVIEW', order: { orderCode: 'CO100' } }));
+    repository.findOrderForInvoice.mockResolvedValue(orderRow({ invoiceMetadata: { operationsLocked: true } }));
+    await issuer.correct(
+      'doc-1',
+      {
+        buyerKind: 'company',
+        companyName: 'Hộ KD A',
+        taxCode: '012345678901',
+        address: 'Hà Nội',
+        invoiceEmail: 'a@b.vn',
+        invDate: '2026-12-09',
+      },
+      'admin',
+    );
+    expect(repository.updateOrderInvoice).toHaveBeenCalledWith(
+      ORDER_ID,
+      true,
+      expect.objectContaining({ operationsLocked: true, taxCode: '012345678901', einvoiceDateOverride: '2026-12-09' }),
+    );
+    expect(repository.updateIfStatus.mock.calls[0][2].payload).toMatchObject({
+      InvDate: '2026-12-09',
+      BuyerTaxCode: '012345678901',
+    });
+  });
+
+  it('closes a document manually and refuses to requeue it afterwards', async () => {
+    const { issuer, repository } = setup();
+    repository.findById.mockResolvedValue(doc({ status: 'NEEDS_REVIEW', order: { orderCode: 'CO100' } }));
+    await issuer.resolveManually('doc-1', { resolution: 'MANUAL_HANDLED', invNo: '42' }, 'admin');
+    expect(repository.updateIfStatus.mock.calls[0][2]).toMatchObject({
+      status: 'SKIPPED',
+      lastErrorCode: 'MANUAL_HANDLED',
+      invNo: '42',
+    });
+    repository.findById.mockResolvedValue(
+      doc({ status: 'SKIPPED', lastErrorCode: 'MANUAL_HANDLED', order: { orderCode: 'CO100' } }),
+    );
+    await expect(issuer.requeue('doc-1')).rejects.toThrow('xử lý thủ công');
+  });
+
+  it('reopening a draft that MISA already published stores it as issued', async () => {
+    const { issuer, repository, client } = setup();
+    repository.findById.mockResolvedValue(doc({ status: 'DRAFTED', order: { orderCode: 'CO100' } }));
+    client.status.mockResolvedValue([{ refId: ORDER_ID, transactionId: 'TX5', invNo: '5', publishStatus: 1, raw: {} }]);
+    await expect(issuer.reopenDraft('doc-1', 'admin')).rejects.toThrow('đã được phát hành');
+    expect(lastUpdate(repository)).toMatchObject({ status: 'ISSUED' });
+  });
+
+  it('syncs drafts published on the meInvoice web app', async () => {
+    const { issuer, repository, client } = setup();
+    repository.findDraftedToSync.mockResolvedValue([doc({ id: 'd', status: 'DRAFTED' })]);
+    client.webPublished.mockResolvedValue([{ refId: ORDER_ID, transactionId: 'TX7', invNo: '7', publishStatus: 1, raw: {} }]);
+    await issuer.maybeMonitor();
+    expect(repository.update).toHaveBeenCalledWith('d', expect.objectContaining({ status: 'ISSUED', transactionId: 'TX7' }));
+  });
+
+  it('resuming wakes the invoices held by the pause', async () => {
+    const { issuer, repository } = setup();
+    await issuer.resume();
+    expect(repository.wakePending).toHaveBeenCalled();
+  });
+
+  it('holds queued invoices created before a later start date', async () => {
+    const { issuer, repository } = setup();
+    await issuer.updateSettings('admin', { startFrom: '2026-12-20T00:00:00Z' });
+    expect(repository.holdBeforeStart).toHaveBeenCalledWith(new Date('2026-12-20T00:00:00Z'));
+  });
+
+  it('reallocates the paid amount when an admin approves it', async () => {
+    const { issuer, repository } = setup();
+    repository.findById.mockResolvedValue(doc({ status: 'NEEDS_REVIEW', lastErrorCode: 'AMOUNT_MISMATCH' }));
+    repository.findOrderForInvoice.mockResolvedValue(orderRow({ sellAmount: new Prisma.Decimal(120000) }));
+    await issuer.correct('doc-1', { reallocate: true }, 'admin');
+    expect(Number(repository.updateIfStatus.mock.calls[0][2].totalAmount)).toBe(120000);
+  });
+
+  it('isolates a rejected invoice inside a batch', async () => {
+    const { issuer, repository, client } = setup();
+    const second = '22222222-2222-4222-8222-222222222222';
+    repository.claimPending
+      .mockReset()
+      .mockResolvedValueOnce([doc(), doc({ id: 'doc-2', orderId: second, refId: second })])
+      .mockResolvedValue([]);
+    repository.findOrderForInvoice.mockImplementation(async (id: string) => orderRow({ id }));
+    client.publish
+      .mockResolvedValueOnce({ success: false, errorCode: 'InvalidInvoiceDate', description: 'x', items: [], raw: {} })
+      .mockResolvedValueOnce({ success: false, errorCode: 'InvalidInvoiceDate', description: 'x', items: [], raw: {} })
+      .mockResolvedValueOnce({
+        success: true,
+        errorCode: null,
+        description: null,
+        items: [{ refId: second, transactionId: 'TX', invNo: '1', invSeries: null, invDate: null, errorCode: null, description: null }],
+        raw: {},
+      });
+    const result = await issuer.runTick();
+    expect(result).toMatchObject({ issued: 1, review: 1 });
   });
 });

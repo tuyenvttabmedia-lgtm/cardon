@@ -1,7 +1,9 @@
 import {
   DEFAULT_BUYER_FULL_NAME,
   resolveEInvoiceSettings,
+  sameSeriesTemplate,
   seriesFlags,
+  seriesForDate,
   vatRatePctFor,
 } from './einvoice-settings';
 import {
@@ -62,6 +64,12 @@ describe('einvoice settings', () => {
     expect(s.lines.GAME_CARD.vatRateUntil).toBe('');
   });
 
+  it('rolls the series year with the invoice date', () => {
+    expect(seriesForDate('1C26MKY', '2027-01-01')).toBe('1C27MKY');
+    expect(sameSeriesTemplate('1C27MKY', '1C26MKY')).toBe(true);
+    expect(sameSeriesTemplate('1C27MXX', '1C26MKY')).toBe(false);
+  });
+
   it('reads series flags', () => {
     expect(seriesFlags('1C26TAA')).toEqual({ invoiceWithCode: true, invoiceCalcu: false });
     expect(seriesFlags('1K26MAB')).toEqual({ invoiceWithCode: false, invoiceCalcu: true });
@@ -83,6 +91,13 @@ describe('splitInvoiceLine', () => {
     expect(r.amount).toBe(490_000);
     expect(r.unitPriceExclVat * 5).toBe(r.amountWithoutVat);
     expect(r.amountWithoutVat + r.vatAmount).toBe(490_000);
+  });
+
+  it('keeps VAT within 1đ of the rate for large quantities', () => {
+    const r = splitInvoiceLine(9_870, 100, 8);
+    expect(r.amount).toBe(987_000);
+    expect(Math.abs(r.vatAmount - r.amountWithoutVat * 0.08)).toBeLessThanOrEqual(1);
+    expect(Math.round(r.unitPriceExclVat * 100)).toBe(r.amountWithoutVat);
   });
 
   it('game card 8%', () => {
@@ -125,6 +140,8 @@ describe('buildMisaInvoice', () => {
     expect(built.invoice.BuyerTaxCode).toBe('0111555889');
     expect(built.invoice.BuyerAddress).toBe('Hà Nội');
     expect(built.invoice.BuyerFullName).toBeUndefined();
+    expect(built.invoice.IsSendEmail).toBe(true);
+    expect(built.invoice.ReceiverEmail).toBe('ketoan@cty.vn');
     expect(built.invoice.ReceiverName).toBe('Công ty TNHH Demo');
   });
 
@@ -154,13 +171,16 @@ describe('buildMisaInvoice', () => {
     expect(inv.RefID).toBe('9f8a1c2e-0000-4000-8000-000000000001');
     expect(inv.BuyerFullName).toBe('Bán cho người tiêu dùng');
     expect(inv.BuyerOrderCode).toBe('CO123');
-    expect(inv.IsSendEmail).toBe(true);
-    expect(inv.ReceiverEmail).toBe('khach@example.com');
+    expect(inv.IsSendEmail).toBe(false);
+    expect(inv.ReceiverEmail).toBeUndefined();
+    expect(inv.ReceiverName).toBeUndefined();
     expect(inv.OriginalInvoiceDetail.map((d) => d.ItemName)).toEqual([
       'Mã thẻ Viettel 100.000VND',
       'Mã thẻ Garena 100.000VND',
+      'Mã đơn hàng: CO123',
     ]);
-    expect(inv.OriginalInvoiceDetail.map((d) => d.VATRateName)).toEqual(['10%', '8%']);
+    expect(inv.OriginalInvoiceDetail.map((d) => d.VATRateName)).toEqual(['10%', '8%', null]);
+    expect(inv.OriginalInvoiceDetail[2]).toMatchObject({ ItemType: 4, SortOrder: null, LineNumber: 3, AmountOC: 0 });
     expect(inv.TaxRateInfo).toHaveLength(2);
     expect(inv.TotalAmountOC).toBe(99_000 + 194_000);
     expect(inv.TotalAmountWithoutVATOC + inv.TotalVATAmountOC).toBe(inv.TotalAmountOC);
@@ -181,6 +201,7 @@ describe('buildMisaInvoice', () => {
       '2027-01-01',
     );
     expect(built.invoice.OriginalInvoiceDetail[0].VATRateName).toBe('10%');
+    expect(built.invoice.InvSeries).toBe('1C27TAA');
     expect(built.invoice.IsSendEmail).toBe(false);
     expect(built.invoice.ReceiverEmail).toBeUndefined();
   });
@@ -283,7 +304,12 @@ describe('misa error classifier', () => {
   it('maps codes to actions', () => {
     expect(classifyMisaError('InvoiceNumberNotCotinuous')).toBe('RETRY');
     expect(classifyMisaError('DuplicateInvoiceRefID')).toBe('DUPLICATE');
-    expect(classifyMisaError('InvoiceDuplicated')).toBe('DUPLICATE');
+    expect(classifyMisaError('DuplicateRefID')).toBe('DUPLICATE');
+    expect(classifyMisaError('InvoiceDuplicated')).toBe('RETRY');
+    expect(classifyMisaError('InvalidInvoiceDate')).toBe('REVIEW');
+    expect(classifyMisaError('TemplateNotExist')).toBe('BLOCKING');
+    expect(classifyMisaError('KeyBlocked')).toBe('BLOCKING');
+    expect(classifyMisaError('InActiveAppID')).toBe('BLOCKING');
     expect(classifyMisaError('TokenExpiredCode')).toBe('AUTH');
     expect(classifyMisaError('LicenseInfo_OutOfInvoice')).toBe('BLOCKING');
     expect(classifyMisaError('TaxReductionDateInValid')).toBe('BLOCKING');

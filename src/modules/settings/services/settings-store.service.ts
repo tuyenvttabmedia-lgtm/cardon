@@ -113,6 +113,12 @@ export class SettingsStoreService implements OnModuleInit {
     return this.getStored<T>(key);
   }
 
+  /** Reads one key straight from the DB for settings written outside SettingsStore. */
+  async getFreshStored<T>(key: string): Promise<T | null> {
+    const row = await this.repository.findByKey(key);
+    return (row?.value as T | null | undefined) ?? null;
+  }
+
   decryptField(enc?: string): string | undefined {
     if (!enc) return undefined;
     try {

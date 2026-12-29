@@ -21,8 +21,10 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { FINANCE_PERMISSIONS } from '../../finance/entities/finance.constants';
 import {
+  CorrectEInvoiceDto,
   ListEInvoicesQueryDto,
   PreviewEInvoiceDto,
+  ResolveEInvoiceDto,
   TestDraftFlowDto,
   UpdateEInvoiceSettingsDto,
 } from '../dto/einvoice.dto';
@@ -48,7 +50,7 @@ export class EInvoiceAdminController {
   @Put('settings')
   @Roles(UserRole.SUPER_ADMIN)
   updateSettings(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateEInvoiceSettingsDto) {
-    return this.settings.update(user.id, dto);
+    return this.issuer.updateSettings(user.id, dto);
   }
 
   @Post('test-connection')
@@ -133,6 +135,38 @@ export class EInvoiceAdminController {
   @Permissions(FINANCE_PERMISSIONS.MANAGE)
   requeue(@Param('id', ParseUUIDPipe) id: string) {
     return this.issuer.requeue(id);
+  }
+
+  @Get('documents/:id/correction')
+  @Permissions(FINANCE_PERMISSIONS.MANAGE)
+  correctionForm(@Param('id', ParseUUIDPipe) id: string) {
+    return this.issuer.correctionForm(id);
+  }
+
+  @Put('documents/:id/correction')
+  @Permissions(FINANCE_PERMISSIONS.MANAGE)
+  correct(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CorrectEInvoiceDto,
+  ) {
+    return this.issuer.correct(id, dto, user.id);
+  }
+
+  @Post('documents/:id/resolve')
+  @Permissions(FINANCE_PERMISSIONS.MANAGE)
+  resolve(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ResolveEInvoiceDto,
+  ) {
+    return this.issuer.resolveManually(id, dto, user.id);
+  }
+
+  @Post('documents/:id/reopen-draft')
+  @Permissions(FINANCE_PERMISSIONS.MANAGE)
+  reopenDraft(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.issuer.reopenDraft(id, user.id);
   }
 
   @Post('documents/:id/draft')

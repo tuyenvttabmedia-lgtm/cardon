@@ -15,6 +15,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { sanitizeGatewayPayload } from '../../payment/entities/gateway-payload-safety';
 import { mapAdminProviderTransaction } from './admin-provider-transaction.mapper';
 import { decimalToString, mapOrder, mapOrderItem } from '../../order/entities/order.mapper';
+import { OrderInvoiceView, mapOrderInvoiceView } from '../../order/entities/order-invoice-view';
 
 import { maskPinDisplay } from './card-pin.util';
 import {
@@ -76,6 +77,7 @@ export interface AdminOrderDetailView {
       guestEmail: string | null;
       guestPhone: string | null;
     };
+    invoice: OrderInvoiceView | null;
     createdAt: string;
     products: Array<{
       sku: string;
@@ -344,6 +346,7 @@ export function mapAdminOrderDetail(params: {
   return {
     overview: {
       orderCode: order.orderCode,
+      invoice: mapOrderInvoiceView(order, customerEmail),
       customer: {
         userId: order.userId,
         email: customerEmail,

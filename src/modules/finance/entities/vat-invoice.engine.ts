@@ -241,13 +241,15 @@ export function calcRetailInvoiceLine(input: {
   sellInclVatUnit: number;
   quantity: number;
   vatRate: number;
+  lineInclVat?: number;
 }) {
   const quantity = Math.max(1, input.quantity);
-  const amountInclVat = roundVnd(input.sellInclVatUnit * quantity);
+  const amountInclVat = roundVnd(input.lineInclVat ?? input.sellInclVatUnit * quantity);
   const amountExclVat = roundVnd(amountInclVat / (1 + input.vatRate));
+  const unitIncl = input.lineInclVat === undefined ? input.sellInclVatUnit : amountInclVat / quantity;
   return {
     quantity,
-    unitPriceExclVat: input.sellInclVatUnit / (1 + input.vatRate),
+    unitPriceExclVat: unitIncl / (1 + input.vatRate),
     amountExclVat,
     vatAmount: amountInclVat - amountExclVat,
     amountInclVat,

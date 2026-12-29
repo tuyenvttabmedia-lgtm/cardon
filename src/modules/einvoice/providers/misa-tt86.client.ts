@@ -2,8 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ResolvedEInvoiceSettings, missingCredentialFields } from '../entities/einvoice-settings';
 import { normalizeTaxCode } from '../entities/tax-code.util';
 
-const OAUTH_TIMEOUT_MS = 15_000;
-const LOOKUP_TIMEOUT_MS = 15_000;
+const OAUTH_TIMEOUT_MS = 5_000;
+const LOOKUP_TIMEOUT_MS = 6_000;
 const TOKEN_TTL_MS = 12 * 24 * 60 * 60 * 1000;
 const LOGIN_FAILURE_COOLDOWN_MS = 60_000;
 /** meInvoice App v2 (TT86) — separate from Open API publish base URL. */
@@ -57,6 +57,10 @@ export class MisaTt86Client {
       },
       LOOKUP_TIMEOUT_MS,
     );
+    if (res.status === 401 || res.status === 403) {
+      this.token = null;
+      throw new MisaTt86Error('AUTH_FAILED', 'Phiên tra cứu MST MISA đã hết hạn');
+    }
     if (!res.okBody?.success) {
       const errMsg =
         typeof res.okBody?.error === 'string' && res.okBody.error

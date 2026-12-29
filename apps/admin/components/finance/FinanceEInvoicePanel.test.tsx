@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FinanceEInvoicePanel } from '@/components/finance/FinanceEInvoicePanel';
 
 vi.mock('next/link', () => ({
@@ -15,7 +15,15 @@ vi.mock('@/hooks/useAuth', () => ({
 
 vi.mock('@/services/api-client', () => ({
   ApiClientError: class ApiClientError extends Error {},
-  einvoiceAdminApi: { summary: vi.fn(), list: vi.fn(), gaps: vi.fn() },
+  einvoiceAdminApi: {
+    summary: vi.fn(),
+    list: vi.fn(),
+    gaps: vi.fn(),
+    correctionForm: vi.fn(),
+    correct: vi.fn(),
+    requeue: vi.fn(),
+    resolve: vi.fn(),
+  },
 }));
 
 import { einvoiceAdminApi } from '@/services/api-client';
@@ -61,5 +69,112 @@ describe('FinanceEInvoicePanel reconciliation', () => {
     render(createElement(FinanceEInvoicePanel));
     expect(await screen.findByText('ORD-GAP-1')).toBeTruthy();
     expect(screen.getByText('Đối soát đơn chưa có hóa đơn')).toBeTruthy();
+  });
+});
+
+function doc(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'd1',
+    orderId: 'o1',
+    refId: 'o1',
+    status: 'NEEDS_REVIEW',
+    invSeries: '1C27MKY',
+    invNo: null,
+    invDate: null,
+    transactionId: null,
+    totalAmountWithoutVat: '90909',
+    totalVatAmount: '9091',
+    totalAmount: '100000',
+    payload: { InvDate: '2027-01-01' },
+    lastResponse: null,
+    attempts: 1,
+    lastErrorCode: 'InvalidInvoiceDate',
+    lastErrorMessage: 'sai ngày',
+    nextAttemptAt: null,
+    issuedAt: null,
+    createdAt: START,
+    order: { orderCode: 'ORD-1', createdAt: START },
+    ...overrides,
+  } as never;
+}
+
+describe('FinanceEInvoicePanel actions', () => {
+  it('redates a failed invoice and requeues it', async () => {
+    mockApi(true);
+    vi.mocked(einvoiceAdminApi.list).mockResolvedValue({ items: [doc()], total: 1, page: 1, pageSize: 20 });
+    vi.mocked(einvoiceAdminApi.correctionForm).mockResolvedValue({
+      buyerKind: 'consumer',
+      companyName: '',
+      taxCode: '',
+      address: '',
+      invoiceEmail: '',
+      invDate: '',
+      effectiveInvDate: '2027-01-01',
+      minInvDate: '2027-01-01',
+      maxInvDate: '2027-01-02',
+    });
+    render(createElement(FinanceEInvoicePanel));
+    fireEvent.click(await screen.findByText('Sửa'));
+    fireEvent.click(await screen.findByText('Hôm nay'));
+    fireEvent.click(screen.getByText('Lưu và đưa vào chờ'));
+    await waitFor(() => expect(einvoiceAdminApi.requeue).toHaveBeenCalledWith('d1'));
+    expect(einvoiceAdminApi.correct).toHaveBeenCalledWith('d1', { buyerKind: 'consumer', invDate: '2027-01-02' });
+  });
+
+  it('lets an admin reallocate a mismatched amount', async () => {
+    mockApi(true);
+    vi.mocked(einvoiceAdminApi.list).mockResolvedValue({
+      items: [doc({ lastErrorCode: 'AMOUNT_MISMATCH' })],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+    vi.mocked(einvoiceAdminApi.correctionForm).mockResolvedValue({
+      buyerKind: 'consumer',
+      companyName: '',
+      taxCode: '',
+      address: '',
+      invoiceEmail: '',
+      invDate: '',
+      reallocate: false,
+      canReallocate: true,
+      effectiveInvDate: '2027-01-01',
+      minInvDate: '2027-01-01',
+      maxInvDate: '2027-01-02',
+    });
+    render(createElement(FinanceEInvoicePanel));
+    fireEvent.click(await screen.findByText('Sửa'));
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(screen.getByText('Chỉ lưu'));
+    await waitFor(() =>
+      expect(einvoiceAdminApi.correct).toHaveBeenCalledWith('d1', { buyerKind: 'consumer', invDate: '', reallocate: true }),
+    );
+  });
+
+  it('closes an invoice as cancelled', async () => {
+    mockApi(true);
+    vi.mocked(einvoiceAdminApi.list).mockResolvedValue({ items: [doc()], total: 1, page: 1, pageSize: 20 });
+    render(createElement(FinanceEInvoicePanel));
+    fireEvent.click(await screen.findByText('Đóng HĐ'));
+    fireEvent.change(screen.getByLabelText('Cách xử lý'), { target: { value: 'CANCELLED' } });
+    fireEvent.click(screen.getByText('Xác nhận đóng'));
+    await waitFor(() => expect(einvoiceAdminApi.resolve).toHaveBeenCalledWith('d1', { resolution: 'CANCELLED' }));
+  });
+
+  it('shows the tax status and hides actions on closed invoices', async () => {
+    mockApi(true);
+    vi.mocked(einvoiceAdminApi.list).mockResolvedValue({
+      items: [
+        doc({ status: 'ISSUED', lastErrorCode: null, lastResponse: { SendTaxStatus: 2 } }),
+        doc({ id: 'd2', status: 'SKIPPED', lastErrorCode: 'MANUAL_HANDLED' }),
+      ],
+      total: 2,
+      page: 1,
+      pageSize: 20,
+    });
+    render(createElement(FinanceEInvoicePanel));
+    expect(await screen.findByText('CQT chấp nhận')).toBeTruthy();
+    expect(screen.queryByText('Sửa')).toBeNull();
+    expect(screen.queryByText('Đưa vào chờ')).toBeNull();
   });
 });

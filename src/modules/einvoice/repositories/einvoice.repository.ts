@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Injectable } from '@nestjs/common';
 import {
   EInvoiceDocumentStatus,
@@ -29,12 +30,19 @@ export const EINVOICE_ORDER_SELECT = {
   customerPaid: true,
   invoiceRequired: true,
   invoiceMetadata: true,
+  clientTrace: true,
+  channel: true,
+  agentId: true,
+  paymentStatus: true,
+  fulfillmentStatus: true,
+  deletedAt: true,
   user: { select: { email: true } },
   orderItems: {
     orderBy: { createdAt: 'asc' },
     select: {
       quantity: true,
       unitPrice: true,
+      totalAmount: true,
       variant: {
         select: {
           sku: true,
@@ -49,8 +57,7 @@ export const EINVOICE_ORDER_SELECT = {
   },
   orderEvents: {
     where: { eventType: { in: [...DELIVERY_EVENT_TYPES] } },
-    orderBy: { createdAt: 'desc' },
-    take: 1,
+    orderBy: { createdAt: 'asc' },
     select: { createdAt: true, eventType: true },
   },
 } satisfies Prisma.OrderSelect;
@@ -80,6 +87,11 @@ const FINISHED_INVOICE_STATUSES: EInvoiceDocumentStatus[] = [
   EInvoiceDocumentStatus.DRAFTED,
 ];
 
+export const RESOLVED_MANUAL = 'MANUAL_HANDLED';
+export const RESOLVED_CANCELLED = 'CANCELLED_BY_ADMIN';
+export const RESOLVED_CODES = [RESOLVED_MANUAL, RESOLVED_CANCELLED];
+const LEASE_KEY = 'state.einvoice.lease';
+
 /** Paid + delivered retail orders whose invoice is missing or not yet drafted/issued. */
 export function gapOrderWhere(since: Date): Prisma.OrderWhereInput {
   return {
@@ -94,7 +106,12 @@ export function gapOrderWhere(since: Date): Prisma.OrderWhereInput {
         createdAt: { gte: since },
         OR: [
           { einvoiceDocument: { is: null } },
-          { einvoiceDocument: { status: { notIn: FINISHED_INVOICE_STATUSES } } },
+          {
+            einvoiceDocument: {
+              status: { notIn: FINISHED_INVOICE_STATUSES },
+              OR: [{ lastErrorCode: null }, { lastErrorCode: { notIn: RESOLVED_CODES } }],
+            },
+          },
         ],
       },
     ],
@@ -245,6 +262,7 @@ export class EInvoiceRepository {
             EInvoiceDocumentStatus.DRY_RUN,
           ],
         },
+        OR: [{ lastErrorCode: null }, { lastErrorCode: { notIn: RESOLVED_CODES } }],
       },
       data: {
         status: EInvoiceDocumentStatus.PENDING,
@@ -254,6 +272,97 @@ export class EInvoiceRepository {
         lastErrorMessage: null,
       },
     });
+  }
+
+  /** Lets queued documents run on the next tick after an admin resumes. */
+  wakePending() {
+    return this.prisma.eInvoiceDocument.updateMany({
+      where: { status: EInvoiceDocumentStatus.PENDING, nextAttemptAt: { not: null } },
+      data: { nextAttemptAt: null },
+    });
+  }
+
+  /** Holds queued invoices of orders created before a newly chosen cut-over. */
+  holdBeforeStart(startFrom: Date) {
+    return this.prisma.eInvoiceDocument.updateMany({
+      where: { status: EInvoiceDocumentStatus.PENDING, order: { createdAt: { lt: startFrom } } },
+      data: {
+        status: EInvoiceDocumentStatus.NEEDS_REVIEW,
+        nextAttemptAt: null,
+        lastErrorCode: 'BEFORE_START',
+        lastErrorMessage: 'Đơn tạo trước mốc bắt đầu mới. Đưa vào chờ nếu vẫn muốn xuất, hoặc đóng hóa đơn.',
+      },
+    });
+  }
+
+  /** Moves rehearsal documents into the live queue once dry run is switched off. */
+  promoteDryRuns(startFrom: Date) {
+    return this.prisma.eInvoiceDocument.updateMany({
+      where: { status: EInvoiceDocumentStatus.DRY_RUN, order: { createdAt: { gte: startFrom } } },
+      data: { status: EInvoiceDocumentStatus.PENDING, nextAttemptAt: null, attempts: 0 },
+    });
+  }
+
+  /** Conditional status change so a concurrent worker cannot be overwritten. */
+  updateIfStatus(id: string, statuses: EInvoiceDocumentStatus[], data: Prisma.EInvoiceDocumentUpdateManyMutationInput) {
+    return this.prisma.eInvoiceDocument.updateMany({ where: { id, status: { in: statuses } }, data });
+  }
+
+  updateOrderInvoice(orderId: string, invoiceRequired: boolean, invoiceMetadata: Prisma.InputJsonValue) {
+    return this.prisma.order.update({ where: { id: orderId }, data: { invoiceRequired, invoiceMetadata } });
+  }
+
+  findDraftedToSync(limit: number) {
+    return this.prisma.eInvoiceDocument.findMany({
+      where: { status: EInvoiceDocumentStatus.DRAFTED },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+  }
+
+  findIssuedToCheck(since: Date, limit: number) {
+    return this.prisma.eInvoiceDocument.findMany({
+      where: {
+        status: EInvoiceDocumentStatus.ISSUED,
+        transactionId: { not: null },
+        issuedAt: { gte: since },
+        lastErrorCode: null,
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+  }
+
+  findIssuedRefunded(limit: number) {
+    return this.prisma.eInvoiceDocument.findMany({
+      where: {
+        status: { in: FINISHED_INVOICE_STATUSES },
+        order: { paymentStatus: OrderPaymentStatus.REFUNDED },
+        OR: [{ lastErrorCode: null }, { lastErrorCode: { not: 'ORDER_REFUNDED' } }],
+      },
+      include: { order: { select: { orderCode: true } } },
+      take: limit,
+    });
+  }
+
+  /** Cross-process lease so the API and the worker never publish on one series at the same time. */
+  async acquireLease(owner: string, ttlMs: number): Promise<boolean> {
+    const now = Date.now();
+    const value = JSON.stringify({ owner, until: now + ttlMs });
+    const rows = await this.prisma.$queryRaw<Array<{ key: string }>>`
+      INSERT INTO system_settings (id, key, value, created_at, updated_at)
+      VALUES (${randomUUID()}::uuid, ${LEASE_KEY}, ${value}::jsonb, now(), now())
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+      WHERE COALESCE((system_settings.value->>'until')::bigint, 0) < ${BigInt(now)}
+         OR system_settings.value->>'owner' = ${owner}
+      RETURNING key`;
+    return rows.length > 0;
+  }
+
+  async releaseLease(owner: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE system_settings SET value = '{}'::jsonb, updated_at = now()
+      WHERE key = ${LEASE_KEY} AND value->>'owner' = ${owner}`;
   }
 
   async list(query: EInvoiceListQuery) {

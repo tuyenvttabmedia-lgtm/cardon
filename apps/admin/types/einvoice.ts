@@ -35,6 +35,7 @@ export interface EInvoiceSettings {
   invSeries: string;
   invTemplateNo: string;
   sendEmail: boolean;
+  showOrderCode?: boolean;
   buyerFullName: string;
   paymentMethodName: string;
   startFrom: string | null;
@@ -44,7 +45,40 @@ export interface EInvoiceSettings {
 
 export type EInvoiceSettingsUpdate = Partial<
   Omit<EInvoiceSettings, 'clientSecretConfigured' | 'passwordConfigured' | 'startFrom' | 'missing' | 'lines'>
-> & { lines?: Partial<Record<EInvoiceLine, Partial<EInvoiceLineConfig>>> };
+> & { startFrom?: string; lines?: Partial<Record<EInvoiceLine, Partial<EInvoiceLineConfig>>> };
+
+export interface EInvoiceCorrection {
+  buyerKind: 'consumer' | 'company';
+  companyName: string;
+  taxCode: string;
+  address: string;
+  invoiceEmail: string;
+  invDate: string;
+  reallocate?: boolean;
+}
+
+export interface EInvoiceCorrectionForm extends EInvoiceCorrection {
+  canReallocate?: boolean;
+  effectiveInvDate: string;
+  minInvDate: string;
+  maxInvDate: string;
+}
+
+export interface EInvoiceResolution {
+  resolution: 'MANUAL_HANDLED' | 'CANCELLED';
+  note?: string;
+  invNo?: string;
+}
+
+export const EINVOICE_RESOLVED_CODES = ['MANUAL_HANDLED', 'CANCELLED_BY_ADMIN'];
+
+export const TAX_STATUS_LABELS: Record<number, string> = {
+  0: 'Chưa gửi CQT',
+  1: 'Đã gửi CQT',
+  2: 'CQT chấp nhận',
+  3: 'CQT từ chối',
+  4: 'Thông điệp không hợp lệ',
+};
 
 export type EInvoiceStatus = 'PENDING' | 'PUBLISHING' | 'ISSUED' | 'NEEDS_REVIEW' | 'SKIPPED' | 'DRY_RUN' | 'DRAFTED';
 

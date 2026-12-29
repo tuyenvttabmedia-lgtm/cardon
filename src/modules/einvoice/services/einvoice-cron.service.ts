@@ -40,14 +40,18 @@ export class EInvoiceCronService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       const result = await this.issuer.runTick();
-      if (result.created || result.issued || result.retried || result.review) {
+      if (result.created || result.issued || result.drafted || result.retried || result.review) {
         this.logger.log(
-          `einvoice state=${result.state} created=${result.created} issued=${result.issued} retried=${result.retried} review=${result.review}`,
+          `einvoice state=${result.state} created=${result.created} issued=${result.issued} drafted=${result.drafted} retried=${result.retried} review=${result.review}`,
         );
       }
       await this.issuer.maybeAlertGaps();
+      await this.issuer.maybeMonitor().catch((error: unknown) => {
+        this.logger.warn(`E-invoice monitor failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
     } catch (error) {
       this.logger.warn(`E-invoice tick failed: ${error instanceof Error ? error.message : String(error)}`);
+      await this.issuer.alertTickFailure(error).catch(() => undefined);
     } finally {
       this.running = false;
     }
