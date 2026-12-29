@@ -43,6 +43,7 @@ import {
   esimOrderCreateLockPair,
   isReusableEsimOrder,
 } from './esim-order-idempotency';
+import { mergeReusedEsimInvoice, resolveEsimInvoice } from './esim-invoice-input';
 import { evaluateEsimSale, esimSaleFlagsFromRuntime } from './esim-policy';
 import { buildEsimVndPriceSnapshot } from './esim-order-snapshot';
 import { assertRetailCheckoutActor } from '../order/entities/retail-checkout-actor';
@@ -240,6 +241,9 @@ export class EsimOrderService {
       guestEmail: buyerEmail,
     });
 
+    // Company e-invoice only for VND retail eSIM — USD needs a manual FX invoice.
+    const invoice = resolveEsimInvoice(market === 'VN' ? dto : undefined);
+
     const order = await this.prisma.$transaction(async (tx) => {
       await this.lockEsimOrderCreate(tx, buyerKey, variant.id);
       const reusable = await this.findReusableEsimOrder(
@@ -257,7 +261,16 @@ export class EsimOrderService {
           : undefined,
       );
       if (reusable) {
-        return reusable;
+        if (reusable.paymentStatus !== OrderPaymentStatus.WAITING_PAYMENT || market !== 'VN') return reusable;
+        const invoiceMetadata = mergeReusedEsimInvoice(reusable, invoice);
+        if (!invoiceMetadata) return reusable;
+        const updated = await tx.order.updateMany({
+          where: { id: reusable.id, paymentStatus: OrderPaymentStatus.WAITING_PAYMENT },
+          data: { invoiceRequired: invoice.invoiceRequired, invoiceMetadata },
+        });
+        return updated.count > 0
+          ? { ...reusable, invoiceRequired: invoice.invoiceRequired, invoiceMetadata: invoiceMetadata as Prisma.JsonValue }
+          : reusable;
       }
       const priceSnapshot = customerIntl
         ? await this.lockIntlUsdPrice(tx, {
@@ -294,39 +307,14 @@ export class EsimOrderService {
         transactionId: txnCode,
         amount: customerPaid,
       });
-      // Company e-invoice only for VND retail eSIM — USD needs a manual FX invoice.
-      const wantCompanyInvoice = market === 'VN' && Boolean(dto.invoiceRequired);
-      const invoiceMetadata = wantCompanyInvoice
-        ? {
-            companyName: dto.companyName?.trim(),
-            taxCode: dto.taxCode?.trim().replace(/\s+/g, ''),
-            address: dto.address?.trim(),
-            invoiceEmail: dto.invoiceEmail?.trim().toLowerCase(),
-          }
-        : {};
-      if (wantCompanyInvoice) {
-        if (
-          !invoiceMetadata.companyName ||
-          !invoiceMetadata.taxCode ||
-          !invoiceMetadata.address ||
-          !invoiceMetadata.invoiceEmail
-        ) {
-          throw new BadRequestException(
-            'companyName, taxCode, address, and invoiceEmail are required when invoiceRequired is true',
-          );
-        }
-        if (!/^(\d{10}(-\d{3})?|\d{12})$/.test(invoiceMetadata.taxCode)) {
-          throw new BadRequestException('taxCode must be a valid Vietnam MST (10 or 12 digits, or 10-3 branch)');
-        }
-      }
       const created = await this.orderRepository.createWithTransaction(tx, {
         orderCode,
         transactionId: financial.id,
         userId: user?.id,
         guestEmail: buyerEmail,
         isGuestOrder: isGuest,
-        invoiceRequired: wantCompanyInvoice,
-        invoiceMetadata,
+        invoiceRequired: invoice.invoiceRequired,
+        invoiceMetadata: invoice.invoiceMetadata,
         customerNote: dto.customerNote,
         clientTrace: {
           customerId: user?.id ?? null,

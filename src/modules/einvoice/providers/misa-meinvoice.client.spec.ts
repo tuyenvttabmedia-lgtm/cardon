@@ -12,6 +12,18 @@ describe('MISA response parsing', () => {
     });
   });
 
+  it('reads per-invoice draft errors returned as a JSON string', () => {
+    expect(
+      parseDraftResponse({
+        Success: true,
+        Data: '[]',
+        Error: '[{"RefID":"abc","ErrorMessage":"DuplicateRefID"}]',
+        ErrorDescription: null,
+        ErrorCode: [],
+      }),
+    ).toMatchObject({ success: true, errorCode: 'DuplicateRefID', errors: ['DuplicateRefID'] });
+  });
+
   it('parses PublishInvoiceResult when MISA returns it as a JSON string', () => {
     const parsed = parsePublishResponse({
       Success: true,

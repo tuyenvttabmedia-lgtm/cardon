@@ -38,8 +38,14 @@ import {
   buildMisaInvoice,
   vietnamInvoiceDate,
 } from '../entities/misa-invoice.builder';
-import { toMisaDraftInvoice } from '../entities/misa-draft.builder';
 import {
+  MISA_DRAFT_EMAIL_MAX,
+  MisaDraftInvoice,
+  sameDraftContent,
+  toMisaDraftInvoice,
+} from '../entities/misa-draft.builder';
+import {
+  asWebPublished,
   MisaApiError,
   MisaMeinvoiceClient,
   MisaPublishItemResult,
@@ -47,6 +53,7 @@ import {
   pickField,
 } from '../providers/misa-meinvoice.client';
 import {
+  DRAFT_MISSING,
   EInvoiceOrderRow,
   EInvoiceRepository,
   RESOLVED_CANCELLED,
@@ -69,6 +76,8 @@ const LEASE_TTL_MS = 10 * 60 * 1000;
 const MONITOR_INTERVAL_MS = 10 * 60 * 1000;
 const MONITOR_BATCH = 30;
 const TAX_CHECK_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+/** Consecutive failed monitor runs before alerting, so one MISA blip stays quiet. */
+const MONITOR_FAILURES_BEFORE_ALERT = 3;
 const TAX_ACCEPTED = 2;
 const TAX_REJECTED = new Set([3, 4]);
 /** Skips that are expected by configuration and need no alert. */
@@ -94,6 +103,13 @@ interface DocCounts {
   drafted: number;
   retried: number;
   review: number;
+}
+
+interface DraftLookup {
+  published: Map<string, MisaStatusItem>;
+  present: Set<string>;
+  /** False when MISA returned a row that could not be matched to a RefID. */
+  reliable: boolean;
 }
 
 function newCounts(): DocCounts {
@@ -130,6 +146,8 @@ export class EInvoiceIssuerService {
   /** Serializes cron ticks and manual actions inside one process (MISA wants sequential calls per series). */
   private chain: Promise<unknown> = Promise.resolve();
   private lastMonitorAt = 0;
+  private monitorFailures = 0;
+  private readonly disabledLineAlerts = new Set<string>();
 
   constructor(
     private readonly repository: EInvoiceRepository,
@@ -314,6 +332,9 @@ export class EInvoiceIssuerService {
           lastErrorCode: error.code,
           lastErrorMessage: error.message,
         });
+        if (doc && error.code === 'LINE_DISABLED' && !dryRun) {
+          await this.alertDisabledLine(error.message, order.orderCode);
+        }
         if (doc && !QUIET_SKIP_CODES.has(error.code)) {
           await this.alerts.alert(
             `SKIPPED:${order.orderCode}`,
@@ -324,6 +345,19 @@ export class EInvoiceIssuerService {
       }
       throw error;
     }
+  }
+
+  /** Once a day per group: a sold product group has automatic invoicing switched off. */
+  private async alertDisabledLine(message: string, orderCode: string) {
+    const today = vietnamInvoiceDate();
+    const key = `${today}:${message}`;
+    if (this.disabledLineAlerts.has(key)) return;
+    for (const seen of this.disabledLineAlerts) if (!seen.startsWith(today)) this.disabledLineAlerts.delete(seen);
+    this.disabledLineAlerts.add(key);
+    await this.alerts.alert(
+      `LINE_DISABLED:${key}`,
+      `Có đơn bán (${orderCode}) nhưng ${message}. Bật nhóm này trong cấu hình hóa đơn nếu cần xuất.`,
+    );
   }
 
   private totalsData(built: BuiltMisaInvoice) {
@@ -490,9 +524,19 @@ export class EInvoiceIssuerService {
 
     for (let i = 0; i < ready.length; i++) {
       const { doc, invoice } = ready[i];
+      if ((invoice.ReceiverEmail?.length ?? 0) > MISA_DRAFT_EMAIL_MAX) {
+        await this.markReview(
+          doc,
+          'EMAIL_TOO_LONG',
+          `Email nhận hóa đơn dài quá ${MISA_DRAFT_EMAIL_MAX} ký tự (giới hạn của hóa đơn nháp MISA). Bấm «Sửa» để đổi email.`,
+        );
+        counts.review++;
+        continue;
+      }
+      const draft = toMisaDraftInvoice(invoice, templateId);
       let response;
       try {
-        response = await this.client.insertDrafts(settings, [toMisaDraftInvoice(invoice, templateId)]);
+        response = await this.client.insertDrafts(settings, [draft]);
       } catch (error) {
         const code = error instanceof MisaApiError ? error.code : 'NETWORK_ERROR';
         const message = errorMessage(error);
@@ -515,8 +559,7 @@ export class EInvoiceIssuerService {
       const message = response.description ?? (response.errors.join('; ') || code);
       if (classifyMisaError(code) === 'DUPLICATE') {
         // Same RefID is already on MISA (e.g. earlier request timed out after MISA stored it).
-        await this.markDrafted(doc, response.raw);
-        counts.drafted++;
+        await this.adoptExistingDraft(settings, doc, draft, response.raw, counts);
         continue;
       }
       await this.handleBatchError([doc], code, message, counts, response.raw);
@@ -527,6 +570,46 @@ export class EInvoiceIssuerService {
       }
     }
     return counts;
+  }
+
+  /** Keeps an existing MISA draft only when it matches what was about to be sent. */
+  private async adoptExistingDraft(
+    settings: ResolvedEInvoiceSettings,
+    doc: EInvoiceDocument,
+    draft: MisaDraftInvoice,
+    raw: unknown,
+    counts: DocCounts,
+  ) {
+    let existing: MisaStatusItem | undefined;
+    try {
+      existing = (await this.client.webList(settings, [doc.refId])).find(
+        (row) => row.refId?.toLowerCase() === doc.refId.toLowerCase(),
+      );
+    } catch (error) {
+      await this.scheduleRetry(doc, 'DUPLICATE_CHECK_FAILED', `Không đọc được hóa đơn nháp trên MISA: ${errorMessage(error)}`);
+      counts.retried++;
+      return;
+    }
+    const published = existing ? asWebPublished(existing) : null;
+    if (published) {
+      await this.markIssued(doc, published, published.raw);
+      counts.issued++;
+      return;
+    }
+    if (existing && sameDraftContent(existing.raw, draft)) {
+      await this.markDrafted(doc, raw);
+      counts.drafted++;
+      return;
+    }
+    await this.markReview(
+      doc,
+      'DRAFT_CONFLICT',
+      existing
+        ? 'Trên MISA đang có hóa đơn nháp cũ khác nội dung. Xóa nháp cũ trên MISA rồi đưa vào chờ lại.'
+        : 'MISA báo trùng mã tham chiếu nhưng không tìm thấy hóa đơn nháp. Kiểm tra trên MISA.',
+      raw,
+    );
+    counts.review++;
   }
 
   private async markDrafted(doc: EInvoiceDocument, raw: unknown) {
@@ -735,33 +818,85 @@ export class EInvoiceIssuerService {
   maybeMonitor(now: Date = new Date()): Promise<void> {
     if (now.getTime() - this.lastMonitorAt < MONITOR_INTERVAL_MS) return Promise.resolve();
     this.lastMonitorAt = now.getTime();
-    return this.exclusive(() => this.monitor(now));
+    return this.exclusive(async () => {
+      const failure = await this.monitor(now).catch((error: unknown) => errorMessage(error));
+      if (!failure) {
+        this.monitorFailures = 0;
+        return;
+      }
+      this.monitorFailures++;
+      this.logger.warn(`E-invoice monitor failed (${this.monitorFailures}): ${failure}`);
+      if (this.monitorFailures >= MONITOR_FAILURES_BEFORE_ALERT) {
+        await this.alerts.alert(
+          'MONITOR_FAILED',
+          `Không theo dõi được trạng thái hóa đơn trên MISA (${this.monitorFailures} lần liên tiếp): ${failure}`,
+        );
+      }
+    });
   }
 
-  private async monitor(now: Date): Promise<void> {
+  /** Returns the first lookup failure; each check runs even when another fails. */
+  private async monitor(now: Date): Promise<string | null> {
     const settings = await this.settingsService.resolve();
-    if (!settings.enabled || settings.dryRun || missingCredentialFields(settings).length > 0) return;
+    if (!settings.enabled || settings.dryRun || missingCredentialFields(settings).length > 0) return null;
 
     for (const doc of await this.repository.findIssuedRefunded(MONITOR_BATCH)) {
-      const message = 'Đơn đã hoàn tiền sau khi xuất hóa đơn — kế toán cần điều chỉnh/thay thế hóa đơn trên MISA';
+      const scope = doc.order.paymentStatus === OrderPaymentStatus.PAID ? 'hoàn tiền một phần' : 'hoàn tiền';
+      const message = `Đơn đã ${scope} sau khi xuất hóa đơn — kế toán cần điều chỉnh/thay thế hóa đơn trên MISA`;
       await this.repository.update(doc.id, { lastErrorCode: 'ORDER_REFUNDED', lastErrorMessage: message });
       await this.alerts.alert(`ORDER_REFUNDED:${doc.order.orderCode}`, `${doc.order.orderCode}: ${message}`);
     }
 
-    const drafts = await this.repository.findDraftedToSync(MONITOR_BATCH);
-    if (drafts.length > 0) {
-      try {
-        const byRef = await this.findPublishedDrafts(settings, drafts.map((d) => d.refId));
-        for (const doc of drafts) {
-          const row = byRef.get(doc.refId.toLowerCase());
-          if (row) await this.markIssued(doc, row, row.raw);
-          else await this.repository.update(doc.id, { updatedAt: now });
-        }
-      } catch (error) {
-        this.logger.warn(`Draft sync failed: ${errorMessage(error)}`);
-      }
-    }
+    const failures: string[] = [];
+    await this.syncDrafts(settings, now).catch((error: unknown) => failures.push(`Đồng bộ nháp: ${errorMessage(error)}`));
+    await this.checkTaxStatuses(settings, now).catch((error: unknown) => failures.push(`Trạng thái CQT: ${errorMessage(error)}`));
+    return failures[0] ?? null;
+  }
 
+  private async syncDrafts(settings: ResolvedEInvoiceSettings, now: Date): Promise<void> {
+    const drafts = await this.repository.findDraftedToSync(MONITOR_BATCH);
+    if (drafts.length === 0) return;
+    const lookup = await this.lookupDrafts(settings, drafts.map((d) => d.refId));
+    for (const doc of drafts) await this.applyDraftLookup(doc, lookup, now);
+  }
+
+  private async applyDraftLookup(
+    doc: EInvoiceDocument,
+    lookup: DraftLookup,
+    now: Date,
+    graceMs = MONITOR_INTERVAL_MS,
+  ): Promise<MisaStatusItem | null> {
+    const ref = doc.refId.toLowerCase();
+    const published = lookup.published.get(ref);
+    if (published) {
+      await this.markIssued(doc, published, published.raw);
+      return published;
+    }
+    const missing = lookup.reliable && !lookup.present.has(ref);
+    const sentAt = (doc.publishingAt ?? doc.createdAt)?.getTime() ?? 0;
+    if (missing && !doc.lastErrorCode && now.getTime() - sentAt >= graceMs) {
+      const message = 'Không còn thấy hóa đơn nháp trên MISA. Bấm «Mở lại» để gửi lại hoặc «Đóng HĐ» nếu đã xử lý tay.';
+      const result = await this.repository.updateIfStatus(doc.id, [EInvoiceDocumentStatus.DRAFTED], {
+        lastErrorCode: DRAFT_MISSING,
+        lastErrorMessage: message,
+      });
+      if (result.count > 0) {
+        const order = await this.repository.findOrderCode(doc.orderId);
+        const code = order?.orderCode ?? doc.orderId;
+        await this.alerts.alert(`${DRAFT_MISSING}:${code}`, `${code}: ${message}`);
+      }
+    } else if (lookup.present.has(ref) && doc.lastErrorCode === DRAFT_MISSING) {
+      await this.repository.updateIfStatus(doc.id, [EInvoiceDocumentStatus.DRAFTED], {
+        lastErrorCode: null,
+        lastErrorMessage: null,
+      });
+    } else {
+      await this.repository.update(doc.id, { updatedAt: now });
+    }
+    return null;
+  }
+
+  private async checkTaxStatuses(settings: ResolvedEInvoiceSettings, now: Date): Promise<void> {
     const issued = await this.repository.findIssuedToCheck(new Date(now.getTime() - TAX_CHECK_WINDOW_MS), MONITOR_BATCH);
     const pending = issued.filter((d) => Number(pickField(d.lastResponse, 'SendTaxStatus')) !== TAX_ACCEPTED);
     if (pending.length > 0) {
@@ -779,21 +914,31 @@ export class EInvoiceIssuerService {
     }
   }
 
-  private async findPublishedDrafts(
-    settings: ResolvedEInvoiceSettings,
-    refIds: string[],
-  ): Promise<Map<string, MisaStatusItem>> {
-    const found = new Map<string, MisaStatusItem>();
-    const collect = (rows: MisaStatusItem[]) => {
-      for (const row of rows) {
-        const ref = row.refId ?? (refIds.length === 1 ? refIds[0] : null);
-        if (ref && this.isPublished(row)) found.set(ref.toLowerCase(), row);
-      }
+  /** Combines the publishing status API and the meInvoice web list for drafts. */
+  private async lookupDrafts(settings: ResolvedEInvoiceSettings, refIds: string[]): Promise<DraftLookup> {
+    const lookup: DraftLookup = { published: new Map(), present: new Set(), reliable: true };
+    const refOf = (row: MisaStatusItem) => {
+      const ref = row.refId ?? (refIds.length === 1 ? refIds[0] : null);
+      if (!ref) lookup.reliable = false;
+      return ref?.toLowerCase() ?? null;
     };
-    collect(await this.client.status(settings, refIds, 2));
-    const missing = refIds.filter((ref) => !found.has(ref.toLowerCase()));
-    if (missing.length > 0) collect(await this.client.webPublished(settings, missing));
-    return found;
+    for (const row of await this.client.status(settings, refIds, 2)) {
+      const ref = refOf(row);
+      if (!ref) continue;
+      lookup.present.add(ref);
+      if (this.isPublished(row)) lookup.published.set(ref, row);
+    }
+    const missing = refIds.filter((ref) => !lookup.published.has(ref.toLowerCase()));
+    if (missing.length > 0) {
+      for (const row of await this.client.webList(settings, missing)) {
+        const ref = refOf(row);
+        if (!ref) continue;
+        lookup.present.add(ref);
+        const published = asWebPublished(row);
+        if (published) lookup.published.set(ref, published);
+      }
+    }
+    return lookup;
   }
 
   private async applyTaxStatus(doc: EInvoiceDocument, row: MisaStatusItem): Promise<void> {
@@ -1045,17 +1190,16 @@ export class EInvoiceIssuerService {
       throw new BadRequestException('Không thể đóng hóa đơn ở trạng thái hiện tại');
     }
     this.assertNotResolved(doc);
-    if (doc.attempts > 0) {
+    if (doc.attempts > 0 || doc.publishingAt || doc.status === EInvoiceDocumentStatus.DRAFTED) {
       const settings = await this.settingsService.resolve();
       if (missingCredentialFields(settings).length === 0) {
-        let rows: MisaStatusItem[];
+        let row: MisaStatusItem | undefined;
         try {
-          rows = await this.client.status(settings, [doc.refId], 2);
+          row = (await this.lookupDrafts(settings, [doc.refId])).published.get(doc.refId.toLowerCase());
         } catch (error) {
           throw new BadRequestException(`Không kiểm tra được trạng thái trên MISA: ${errorMessage(error)}`);
         }
-        const row = rows.find((r) => !r.refId || r.refId.toLowerCase() === doc.refId.toLowerCase());
-        if (this.isPublished(row)) {
+        if (row) {
           await this.markIssued(doc, row, row.raw);
           throw new BadRequestException('Hóa đơn này đã được phát hành trên MISA');
         }
@@ -1088,15 +1232,20 @@ export class EInvoiceIssuerService {
       const settings = await this.settingsService.resolve();
       const missing = missingCredentialFields(settings);
       if (missing.length > 0) throw new BadRequestException(`Thiếu cấu hình MISA: ${missing.join(', ')}`);
-      let row: MisaStatusItem | undefined;
+      let lookup: DraftLookup;
       try {
-        row = (await this.findPublishedDrafts(settings, [doc.refId])).get(doc.refId.toLowerCase());
+        lookup = await this.lookupDrafts(settings, [doc.refId]);
       } catch (error) {
         throw new BadRequestException(`Không kiểm tra được trạng thái trên MISA: ${errorMessage(error)}`);
       }
+      const ref = doc.refId.toLowerCase();
+      const row = lookup.published.get(ref);
       if (row) {
         await this.markIssued(doc, row, row.raw);
         throw new BadRequestException('Hóa đơn này đã được phát hành trên MISA');
+      }
+      if (lookup.present.has(ref)) {
+        throw new BadRequestException('Hóa đơn nháp vẫn còn trên MISA. Hãy xóa nháp đó trên MISA trước khi mở lại.');
       }
       const result = await this.repository.updateIfStatus(doc.id, [EInvoiceDocumentStatus.DRAFTED], {
         status: EInvoiceDocumentStatus.NEEDS_REVIEW,
@@ -1252,8 +1401,8 @@ export class EInvoiceIssuerService {
       const doc = await this.repository.findById(id);
       if (!doc) throw new NotFoundException('Không tìm thấy hóa đơn');
       if (!doc.transactionId && doc.status === EInvoiceDocumentStatus.DRAFTED) {
-        const row = (await this.findPublishedDrafts(settings, [doc.refId])).get(doc.refId.toLowerCase());
-        if (row) await this.markIssued(doc, row, row.raw);
+        const lookup = await this.lookupDrafts(settings, [doc.refId]);
+        const row = await this.applyDraftLookup(doc, lookup, new Date(), 0);
         return { document: await this.repository.findById(id), misa: row?.raw ?? null };
       }
       if (!doc.transactionId) throw new BadRequestException('Hóa đơn chưa có mã tra cứu MISA');

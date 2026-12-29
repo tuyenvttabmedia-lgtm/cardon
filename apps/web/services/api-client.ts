@@ -291,7 +291,18 @@ export const accountApi = {
       packages: import('@/types/api').EsimTopupPackageOffer[];
     }>(`/esim/profiles/${orderId}/topups`);
   },
-  createEsimTopup(orderId: string, body: { packageId: string; paymentMethodCode: string }) {
+  createEsimTopup(
+    orderId: string,
+    body: {
+      packageId: string;
+      paymentMethodCode: string;
+      invoiceRequired?: boolean;
+      companyName?: string;
+      taxCode?: string;
+      address?: string;
+      invoiceEmail?: string;
+    },
+  ) {
     return apiRequest<import('@/types/api').Order>(`/esim/profiles/${orderId}/topups`, {
       method: 'POST',
       body,

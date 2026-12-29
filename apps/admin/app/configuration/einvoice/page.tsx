@@ -43,12 +43,14 @@ export default function EInvoiceSettingsPage() {
   const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
   const [flowResult, setFlowResult] = useState<DraftFlowResult | null>(null);
   const [startInput, setStartInput] = useState('');
+  const [wasLive, setWasLive] = useState(false);
 
   useEffect(() => {
     einvoiceAdminApi
       .getSettings()
       .then((settings) => {
         setForm(settings);
+        setWasLive(settings.enabled && !settings.dryRun);
         setStartInput(toVnInput(settings.startFrom));
       })
       .catch((err) => setError(errorText(err)));
@@ -83,6 +85,20 @@ export default function EInvoiceSettingsPage() {
     ) {
       return;
     }
+    const goingLive = form.enabled && !form.dryRun && !wasLive;
+    if (
+      goingLive &&
+      !startChanged &&
+      form.startFrom &&
+      Date.parse(form.startFrom) < Date.now() - 60 * 60 * 1000 &&
+      !window.confirm(
+        `Mốc bắt đầu đang là ${new Date(form.startFrom).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. ` +
+          'Các đơn tạo từ mốc đó, kể cả hóa đơn Chạy thử, sẽ được gửi sang MISA. ' +
+          'Bấm Hủy để đổi mốc bắt đầu, hoặc OK để giữ mốc này.',
+      )
+    ) {
+      return;
+    }
     if (form.enabled && !form.dryRun && form.issueMode === 'PUBLISH' && !window.confirm('Bật phát hành THẬT: MISA sẽ xuất hóa đơn có giá trị pháp lý cho các đơn từ mốc bắt đầu, gồm cả hóa đơn đang ở trạng thái Chạy thử. Tiếp tục?')) {
       return;
     }
@@ -110,6 +126,7 @@ export default function EInvoiceSettingsPage() {
         ...(password ? { password } : {}),
       });
       setForm(next);
+      setWasLive(next.enabled && !next.dryRun);
       setStartInput(toVnInput(next.startFrom));
       setClientSecret('');
       setPassword('');
@@ -151,6 +168,8 @@ export default function EInvoiceSettingsPage() {
   if (!form) {
     return error ? <ErrorMessage message={error} /> : <p className="text-slate-500">{vi.app.loading}</p>;
   }
+
+  const disabledLines = EINVOICE_LINES.filter((line) => !form.lines[line].enabled);
 
   const mode = !form.enabled
     ? 'Tắt'
@@ -408,6 +427,12 @@ export default function EInvoiceSettingsPage() {
             tên “Nạp tiền điện thoại trả trước Viettel_CNHN”, ĐVT VND, số lượng = mệnh giá). Có thể đặt mẫu tên riêng với{' '}
             {'{product}'}, {'{variant}'}, {'{face}'}. Thuế suất theo ngày hóa đơn: hết “Áp dụng đến” sẽ chuyển sang “Sau đó”.
           </p>
+          {disabledLines.length > 0 && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Đang tắt xuất hóa đơn cho: {disabledLines.map((line) => EINVOICE_LINE_LABELS[line]).join(', ')}. Hãy bật
+              lại trước khi mở bán các nhóm này.
+            </p>
+          )}
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="text-left text-xs uppercase text-slate-500">
