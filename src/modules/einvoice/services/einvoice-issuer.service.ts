@@ -48,7 +48,6 @@ const STALE_PUBLISHING_MS = 5 * 60 * 1000;
 const BLOCKING_PAUSE_MS = 30 * 60 * 1000;
 const GAP_LIST_LIMIT = 100;
 const GAP_DIGEST_HOUR_VN = 20;
-const GAP_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface EInvoiceTickResult {
   state: 'disabled' | 'no_start' | 'paused' | 'missing_credentials' | 'dry_run' | 'ran';
@@ -542,14 +541,13 @@ export class EInvoiceIssuerService {
 
   // ---- Admin actions ----
 
-  gapSince(settings: ResolvedEInvoiceSettings, now: Date = new Date()): Date {
-    if (settings.startFrom) return new Date(settings.startFrom);
-    return new Date(now.getTime() - GAP_LOOKBACK_MS);
-  }
-
+  /** Reconciliation only covers orders since auto-issue was switched on. */
   async listGaps() {
     const settings = await this.settingsService.resolve();
-    const since = this.gapSince(settings);
+    if (!settings.enabled || !settings.startFrom) {
+      return { since: null, total: 0, items: [] };
+    }
+    const since = new Date(settings.startFrom);
     const [total, items] = await Promise.all([
       this.repository.countGapOrders(since),
       this.repository.findGapOrders(since, GAP_LIST_LIMIT),
@@ -572,7 +570,7 @@ export class EInvoiceIssuerService {
   /** After 20:00 Vietnam time, alert once per day when auto-issue is on and gaps remain. */
   async maybeAlertGaps(now: Date = new Date()): Promise<void> {
     const settings = await this.settingsService.resolve();
-    if (!settings.enabled) return;
+    if (!settings.enabled || !settings.startFrom) return;
     const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
     if (vn.getUTCHours() < GAP_DIGEST_HOUR_VN) return;
     const date = vn.toISOString().slice(0, 10);
