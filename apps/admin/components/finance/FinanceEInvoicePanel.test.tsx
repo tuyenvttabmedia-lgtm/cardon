@@ -56,6 +56,13 @@ function mockApi(enabled: boolean) {
     startFrom: START,
     pause: { paused: false, until: null, reason: null },
     counts: {},
+    totals: {
+      issuedCount: enabled ? 2 : 0,
+      taxAcceptedCount: enabled ? 2 : 0,
+      amountWithoutVat: enabled ? '181818' : '0.00',
+      vatAmount: enabled ? '18182' : '0.00',
+      amount: enabled ? '200000' : '0.00',
+    },
   });
   vi.mocked(einvoiceAdminApi.list).mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
   vi.mocked(einvoiceAdminApi.gaps).mockResolvedValue({ since: START, total: 1, items: [GAP] });
@@ -82,6 +89,18 @@ describe('FinanceEInvoicePanel reconciliation', () => {
     renderPanel();
     expect(await screen.findByText('ORD-GAP-1')).toBeTruthy();
     expect(screen.getByText('Đối soát đơn chưa có hóa đơn')).toBeTruthy();
+  });
+
+  it('shows issued invoice totals for the selected date range', async () => {
+    mockApi(true);
+    renderPanel();
+    expect(await screen.findByText('Hóa đơn đã phát hành')).toBeTruthy();
+    expect(screen.getByText('2')).toBeTruthy();
+    expect(screen.getByText('Tổng trước VAT')).toBeTruthy();
+    expect(screen.getByText('Thuế VAT')).toBeTruthy();
+    expect(screen.getByText('Tổng tiền hóa đơn')).toBeTruthy();
+    expect(screen.getByText('CQT chấp nhận: 2')).toBeTruthy();
+    expect(screen.getByText(/Tổng tiền chỉ gồm hóa đơn đã phát hành/)).toBeTruthy();
   });
 });
 

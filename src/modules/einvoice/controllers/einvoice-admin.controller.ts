@@ -79,8 +79,9 @@ export class EInvoiceAdminController {
   @Permissions(FINANCE_PERMISSIONS.VIEW)
   async summary(@Query() query: EInvoiceDateRangeQueryDto) {
     const range = optionalDateRange(query);
-    const [counts, settings, pause] = await Promise.all([
+    const [counts, totals, settings, pause] = await Promise.all([
       this.repository.countByStatus(range),
+      this.repository.issuedTotals(range),
       this.settings.resolve(),
       this.issuer.getPauseState(),
     ]);
@@ -91,6 +92,7 @@ export class EInvoiceAdminController {
       startFrom: settings.startFrom,
       pause,
       counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])),
+      totals,
     };
   }
 

@@ -1,5 +1,5 @@
 import { EInvoiceDocumentStatus } from '@prisma/client';
-import { einvoiceListWhere, isEInvoiceQueueStatus } from './einvoice-list-filter';
+import { einvoiceIssuedWhere, einvoiceListWhere, isEInvoiceQueueStatus } from './einvoice-list-filter';
 
 const range = {
   from: new Date('2027-01-02T00:00:00+07:00'),
@@ -31,5 +31,13 @@ describe('einvoice list date filter', () => {
         },
       ],
     });
+  });
+
+  it('counts only issued invoices in the selected order-date range', () => {
+    expect(einvoiceIssuedWhere(range)).toEqual({
+      status: EInvoiceDocumentStatus.ISSUED,
+      order: { createdAt: { gte: range.from, lt: range.toExclusive } },
+    });
+    expect(einvoiceIssuedWhere()).toEqual({ status: EInvoiceDocumentStatus.ISSUED });
   });
 });

@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Card, ErrorMessage } from '@/components/ui/Display';
+import { Badge, Card, ErrorMessage, StatCard } from '@/components/ui/Display';
 import { Button, Input, Label, Select } from '@/components/ui/Form';
 import { useAuth } from '@/hooks/useAuth';
 import { vi } from '@/lib/i18n/vi';
+import { formatVnd } from '@/lib/utils';
 import { useFinanceDates } from './FinanceDateContext';
 import { ApiClientError, einvoiceAdminApi } from '@/services/api-client';
 import {
@@ -488,6 +489,27 @@ export function FinanceEInvoicePanel() {
             )}
           </div>
         )}
+        {summary?.totals && (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Hóa đơn đã phát hành"
+              value={String(summary.totals.issuedCount)}
+              hint={`CQT chấp nhận: ${summary.totals.taxAcceptedCount}`}
+            />
+            <StatCard label="Tổng trước VAT" value={formatVnd(summary.totals.amountWithoutVat)} />
+            <StatCard label="Thuế VAT" value={formatVnd(summary.totals.vatAmount)} />
+            <StatCard
+              label="Tổng tiền hóa đơn"
+              value={formatVnd(summary.totals.amount)}
+              tone="accent"
+              hint={`${dateFrom} → ${dateTo}`}
+            />
+          </div>
+        )}
+        <p className="text-xs text-slate-500">
+          Tổng tiền chỉ gồm hóa đơn đã phát hành, theo ngày tạo đơn {dateFrom} → {dateTo}. Nháp, hàng chờ và hóa đơn đã
+          đóng không tính vào các ô này.
+        </p>
         <div className="flex flex-wrap gap-2">
           {STATUSES.map((s) => (
             <button
