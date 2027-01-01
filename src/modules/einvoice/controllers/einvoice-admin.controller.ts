@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -21,8 +22,10 @@ import { PermissionsGuard } from '../../auth/guards/permissions.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { FINANCE_PERMISSIONS } from '../../finance/entities/finance.constants';
+import { vietnamCalendarRange } from '../../finance/utils/finance-date-range.util';
 import {
   CorrectEInvoiceDto,
+  EInvoiceDateRangeQueryDto,
   ListEInvoicesQueryDto,
   PreviewEInvoiceDto,
   ResolveEInvoiceDto,
@@ -74,9 +77,10 @@ export class EInvoiceAdminController {
 
   @Get('summary')
   @Permissions(FINANCE_PERMISSIONS.VIEW)
-  async summary() {
+  async summary(@Query() query: EInvoiceDateRangeQueryDto) {
+    const range = optionalDateRange(query);
     const [counts, settings, pause] = await Promise.all([
-      this.repository.countByStatus(),
+      this.repository.countByStatus(range),
       this.settings.resolve(),
       this.issuer.getPauseState(),
     ]);
@@ -101,7 +105,14 @@ export class EInvoiceAdminController {
   async list(@Query() query: ListEInvoicesQueryDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
-    const result = await this.repository.list({ status: query.status, q: query.q, page, pageSize });
+    const result = await this.repository.list({
+      status: query.status,
+      q: query.q,
+      taxStatus: query.taxStatus,
+      range: optionalDateRange(query),
+      page,
+      pageSize,
+    });
     return { ...result, page, pageSize };
   }
 
@@ -193,4 +204,12 @@ export class EInvoiceAdminController {
   refreshStatus(@Param('id', ParseUUIDPipe) id: string) {
     return this.issuer.refreshStatus(id);
   }
+}
+
+function optionalDateRange(query: EInvoiceDateRangeQueryDto) {
+  if (!query.dateFrom && !query.dateTo) return undefined;
+  if (!query.dateFrom || !query.dateTo) {
+    throw new BadRequestException('Cần cả dateFrom và dateTo');
+  }
+  return vietnamCalendarRange(query.dateFrom, query.dateTo);
 }

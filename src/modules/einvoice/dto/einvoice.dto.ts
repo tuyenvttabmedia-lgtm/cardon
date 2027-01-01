@@ -141,7 +141,17 @@ export class UpdateEInvoiceSettingsDto {
   lines?: EInvoiceLinesDto;
 }
 
-export class ListEInvoicesQueryDto {
+export class EInvoiceDateRangeQueryDto {
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dateFrom phải dạng yyyy-MM-dd' })
+  dateFrom?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dateTo phải dạng yyyy-MM-dd' })
+  dateTo?: string;
+}
+
+export class ListEInvoicesQueryDto extends EInvoiceDateRangeQueryDto {
   @IsOptional()
   @IsIn(Object.values(EInvoiceDocumentStatus))
   status?: EInvoiceDocumentStatus;
@@ -150,6 +160,13 @@ export class ListEInvoicesQueryDto {
   @IsString()
   @MaxLength(64)
   q?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(4)
+  taxStatus?: number;
 
   @IsOptional()
   @Type(() => Number)

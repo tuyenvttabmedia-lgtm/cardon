@@ -42,6 +42,13 @@ export function isFinanceYesterdayDefaultPath(pathname: string): boolean {
   );
 }
 
+/** Hóa đơn MISA là hàng chờ vận hành: mặc định Hôm nay. */
+export function isFinanceTodayDefaultPath(pathname: string): boolean {
+  return pathname === '/finance/einvoice' || pathname.startsWith('/finance/einvoice/');
+}
+
 export function financeDefaultPresetForPath(pathname: string): FinanceQuickPreset {
-  return isFinanceYesterdayDefaultPath(pathname) ? 'yesterday' : 'month';
+  if (isFinanceYesterdayDefaultPath(pathname)) return 'yesterday';
+  if (isFinanceTodayDefaultPath(pathname)) return 'today';
+  return 'month';
 }

@@ -6,6 +6,7 @@ import { Badge, Card, ErrorMessage } from '@/components/ui/Display';
 import { Button, Input, Label, Select } from '@/components/ui/Form';
 import { useAuth } from '@/hooks/useAuth';
 import { vi } from '@/lib/i18n/vi';
+import { useFinanceDates } from './FinanceDateContext';
 import { ApiClientError, einvoiceAdminApi } from '@/services/api-client';
 import {
   EINVOICE_RESOLVED_CODES,
@@ -346,11 +347,13 @@ export function FinanceEInvoicePanel() {
   const { user, can } = useAuth();
   const canManage = can('finance.manage');
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const { dateFrom, dateTo } = useFinanceDates();
   const [summary, setSummary] = useState<EInvoiceSummary | null>(null);
   const [items, setItems] = useState<EInvoiceDocument[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
+  const [taxStatus, setTaxStatus] = useState('');
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -370,8 +373,16 @@ export function FinanceEInvoicePanel() {
     setError(null);
     try {
       const [s, list, gapList] = await Promise.all([
-        einvoiceAdminApi.summary(),
-        einvoiceAdminApi.list({ status: status || undefined, q: query.trim() || undefined, page, pageSize }),
+        einvoiceAdminApi.summary({ dateFrom, dateTo }),
+        einvoiceAdminApi.list({
+          status: status || undefined,
+          q: query.trim() || undefined,
+          taxStatus: taxStatus || undefined,
+          dateFrom,
+          dateTo,
+          page,
+          pageSize,
+        }),
         einvoiceAdminApi.gaps(),
       ]);
       setSummary(s);
@@ -381,11 +392,15 @@ export function FinanceEInvoicePanel() {
     } catch (err) {
       setError(errorText(err));
     }
-  }, [status, query, page]);
+  }, [status, taxStatus, query, page, dateFrom, dateTo]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [dateFrom, dateTo, taxStatus]);
 
   async function act(id: string, fn: () => Promise<unknown>) {
     setBusyId(id);
@@ -613,10 +628,30 @@ export function FinanceEInvoicePanel() {
               </option>
             ))}
           </Select>
+          <Select
+            className="max-w-xs"
+            aria-label="Trạng thái CQT"
+            value={taxStatus}
+            onChange={(e) => {
+              setPage(1);
+              setTaxStatus(e.target.value);
+            }}
+          >
+            <option value="">Tất cả trạng thái CQT</option>
+            {Object.entries(TAX_STATUS_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
           <Button size="sm" variant="ghost" onClick={() => void load()}>
             Làm mới
           </Button>
         </div>
+        <p className="text-xs text-slate-500">
+          Danh sách theo ngày tạo đơn {dateFrom} → {dateTo}. Hóa đơn chờ phát hành, đang gửi và cần xem vẫn hiện ngoài
+          khoảng ngày này.
+        </p>
 
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">

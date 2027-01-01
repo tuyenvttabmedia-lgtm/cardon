@@ -11,6 +11,7 @@ export type { FinanceDatePreset, FinanceQuickPreset };
 export {
   financeDefaultPresetForPath,
   financePresetRange,
+  isFinanceTodayDefaultPath,
   isFinanceYesterdayDefaultPath,
 } from '@/lib/finance-date-presets';
 

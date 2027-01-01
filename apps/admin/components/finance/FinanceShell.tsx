@@ -9,6 +9,7 @@ import { vi } from '@/lib/i18n/vi';
 import {
   FinanceDateProvider,
   financeDefaultPresetForPath,
+  isFinanceTodayDefaultPath,
   isFinanceYesterdayDefaultPath,
   useFinanceDates,
   type FinanceQuickPreset,
@@ -90,18 +91,24 @@ function FinanceDateBar() {
   );
 }
 
-/** Khi vào tab đối soát / HĐ đầu ra từ tab khác → reset về Hôm qua. */
+/** Khi vào tab đối soát / HĐ đầu ra / hóa đơn MISA từ tab khác → reset về mốc mặc định của tab. */
 function FinanceTabDateDefaultSync({ pathname }: { pathname: string }) {
   const { applyPreset } = useFinanceDates();
   const wantsYesterday = isFinanceYesterdayDefaultPath(pathname);
+  const wantsToday = isFinanceTodayDefaultPath(pathname);
   const wasYesterdayTab = useRef(wantsYesterday);
+  const wasTodayTab = useRef(wantsToday);
 
   useEffect(() => {
     if (wantsYesterday && !wasYesterdayTab.current) {
       applyPreset('yesterday');
     }
+    if (wantsToday && !wasTodayTab.current) {
+      applyPreset('today');
+    }
     wasYesterdayTab.current = wantsYesterday;
-  }, [wantsYesterday, applyPreset]);
+    wasTodayTab.current = wantsToday;
+  }, [wantsYesterday, wantsToday, applyPreset]);
 
   return null;
 }
@@ -122,7 +129,6 @@ function FinanceNav() {
 
 function FinanceShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isEInvoice = pathname === '/finance/einvoice' || pathname.startsWith('/finance/einvoice/');
   return (
     <div className="space-y-4">
       <FinanceTabDateDefaultSync pathname={pathname} />
@@ -131,7 +137,7 @@ function FinanceShellInner({ children }: { children: React.ReactNode }) {
         <p className="mt-1 text-sm text-slate-500">{financeSubtitle(pathname)}</p>
       </div>
       <FinanceNav />
-      {!isEInvoice && <FinanceDateBar />}
+      <FinanceDateBar />
       {children}
     </div>
   );

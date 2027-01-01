@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   financeDefaultPresetForPath,
   financePresetRange,
+  isFinanceTodayDefaultPath,
   isFinanceYesterdayDefaultPath,
 } from './finance-date-presets';
 
@@ -44,5 +45,11 @@ describe('finance tab date defaults', () => {
     expect(isFinanceYesterdayDefaultPath('/finance/gateway-fee')).toBe(false);
     expect(isFinanceYesterdayDefaultPath('/finance/summary')).toBe(false);
     expect(financeDefaultPresetForPath('/finance/esim')).toBe('month');
+  });
+
+  it('defaults the MISA invoice tab to today', () => {
+    expect(isFinanceTodayDefaultPath('/finance/einvoice')).toBe(true);
+    expect(financeDefaultPresetForPath('/finance/einvoice')).toBe('today');
+    expect(isFinanceYesterdayDefaultPath('/finance/einvoice')).toBe(false);
   });
 });

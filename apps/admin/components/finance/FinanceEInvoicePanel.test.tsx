@@ -2,7 +2,9 @@
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { FinanceDateProvider } from '@/components/finance/FinanceDateContext';
 import { FinanceEInvoicePanel } from '@/components/finance/FinanceEInvoicePanel';
+import { financePresetRange } from '@/lib/finance-date-presets';
 
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) =>
@@ -40,6 +42,12 @@ const GAP = {
   lastErrorCode: null,
 };
 
+function renderPanel() {
+  return render(
+    createElement(FinanceDateProvider, { initialPreset: 'today' }, createElement(FinanceEInvoicePanel)),
+  );
+}
+
 function mockApi(enabled: boolean) {
   vi.mocked(einvoiceAdminApi.summary).mockResolvedValue({
     enabled,
@@ -58,16 +66,20 @@ afterEach(cleanup);
 describe('FinanceEInvoicePanel reconciliation', () => {
   it('hides the reconciliation list while auto-issue is off', async () => {
     mockApi(false);
-    render(createElement(FinanceEInvoicePanel));
+    renderPanel();
     await screen.findByText('Đang tắt');
     expect(screen.queryByText('Đối soát đơn chưa có hóa đơn')).toBeNull();
     expect(screen.queryByText('ORD-GAP-1')).toBeNull();
     expect(screen.getByText('Xem trước / xuất thủ công theo mã đơn')).toBeTruthy();
+    const today = financePresetRange('today');
+    expect(einvoiceAdminApi.list).toHaveBeenCalledWith(
+      expect.objectContaining({ dateFrom: today.from, dateTo: today.to }),
+    );
   });
 
   it('shows the reconciliation list once auto-issue is on', async () => {
     mockApi(true);
-    render(createElement(FinanceEInvoicePanel));
+    renderPanel();
     expect(await screen.findByText('ORD-GAP-1')).toBeTruthy();
     expect(screen.getByText('Đối soát đơn chưa có hóa đơn')).toBeTruthy();
   });
@@ -114,7 +126,7 @@ describe('FinanceEInvoicePanel actions', () => {
       minInvDate: '2027-01-01',
       maxInvDate: '2027-01-02',
     });
-    render(createElement(FinanceEInvoicePanel));
+    renderPanel();
     fireEvent.click(await screen.findByText('Sửa'));
     fireEvent.click(await screen.findByText('Hôm nay'));
     fireEvent.click(screen.getByText('Lưu và đưa vào chờ'));
@@ -143,7 +155,7 @@ describe('FinanceEInvoicePanel actions', () => {
       minInvDate: '2027-01-01',
       maxInvDate: '2027-01-02',
     });
-    render(createElement(FinanceEInvoicePanel));
+    renderPanel();
     fireEvent.click(await screen.findByText('Sửa'));
     fireEvent.click(await screen.findByRole('checkbox'));
     fireEvent.click(screen.getByText('Chỉ lưu'));
@@ -155,7 +167,7 @@ describe('FinanceEInvoicePanel actions', () => {
   it('closes an invoice as cancelled', async () => {
     mockApi(true);
     vi.mocked(einvoiceAdminApi.list).mockResolvedValue({ items: [doc()], total: 1, page: 1, pageSize: 20 });
-    render(createElement(FinanceEInvoicePanel));
+    renderPanel();
     fireEvent.click(await screen.findByText('Đóng HĐ'));
     fireEvent.change(screen.getByLabelText('Cách xử lý'), { target: { value: 'CANCELLED' } });
     fireEvent.click(screen.getByText('Xác nhận đóng'));
@@ -173,7 +185,7 @@ describe('FinanceEInvoicePanel actions', () => {
       page: 1,
       pageSize: 20,
     });
-    render(createElement(FinanceEInvoicePanel));
+    renderPanel();
     expect(await screen.findByText('CQT chấp nhận')).toBeTruthy();
     expect(screen.queryByText('Sửa')).toBeNull();
     expect(screen.queryByText('Đưa vào chờ')).toBeNull();
@@ -188,7 +200,7 @@ describe('FinanceEInvoicePanel actions', () => {
       page: 1,
       pageSize: 20,
     });
-    render(createElement(FinanceEInvoicePanel));
+    renderPanel();
     fireEvent.click(await screen.findByText('Rút khỏi hàng chờ'));
     expect(screen.getByText(/sẽ tự tạo lại hóa đơn/)).toBeTruthy();
     fireEvent.click(screen.getByText('Xác nhận'));
@@ -210,7 +222,7 @@ describe('FinanceEInvoicePanel actions', () => {
       pageSize: 20,
     });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(createElement(FinanceEInvoicePanel));
+    renderPanel();
     fireEvent.click(await screen.findByText('Xóa'));
     await waitFor(() => expect(einvoiceAdminApi.remove).toHaveBeenCalledWith('c1'));
     confirm.mockRestore();
