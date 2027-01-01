@@ -130,7 +130,7 @@ export class EInvoiceSettingsService {
       taxCode: dto.taxCode !== undefined ? dto.taxCode.trim() : current.taxCode,
       username: dto.username !== undefined ? dto.username.trim() : current.username,
       passwordEnc: this.mergeSecret(dto.password, current.passwordEnc),
-      signType: dto.signType ?? current.signType ?? 2,
+      signType: 2,
       invSeries: dto.invSeries !== undefined ? dto.invSeries.trim().toUpperCase() : current.invSeries,
       invTemplateNo,
       sendEmail: dto.sendEmail ?? current.sendEmail ?? true,

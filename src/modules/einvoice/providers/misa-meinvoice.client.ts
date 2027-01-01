@@ -449,12 +449,16 @@ export class MisaMeinvoiceClient {
     return parseMaybeJsonArray(pickField(body, 'Data'));
   }
 
-  async publish(settings: ResolvedEInvoiceSettings, invoices: MisaInvoiceData[]): Promise<MisaPublishResult> {
+  async publish(
+    settings: ResolvedEInvoiceSettings,
+    invoices: MisaInvoiceData[],
+    signType: 2 | 5 = 2,
+  ): Promise<MisaPublishResult> {
     if (invoices.length === 0 || invoices.length > 30) {
       throw new Error('MISA publishing accepts 1–30 invoices per request');
     }
     const body = await this.authorized(settings, 'POST', '/invoice/publishing', {
-      body: { SignType: settings.signType, InvoiceData: invoices, PublishInvoiceData: null },
+      body: { SignType: signType, InvoiceData: invoices, PublishInvoiceData: null },
     });
     return parsePublishResponse(body);
   }

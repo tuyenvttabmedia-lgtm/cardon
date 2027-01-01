@@ -163,7 +163,8 @@ export function resolveEInvoiceSettings(
     taxCode: s.taxCode?.trim() ?? '',
     username: s.username?.trim() ?? '',
     password: decrypt(s.passwordEnc) ?? '',
-    signType: s.signType === 5 ? 5 : 2,
+    // Every published invoice is signed with HSM/eSign so the seller signature is printed.
+    signType: 2,
     invSeries: s.invSeries?.trim() ?? '',
     invTemplateNo: s.invTemplateNo?.trim() ?? '',
     sendEmail: s.sendEmail !== false,

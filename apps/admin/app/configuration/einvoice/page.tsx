@@ -113,7 +113,7 @@ export default function EInvoiceSettingsPage() {
         clientId: form.clientId,
         taxCode: form.taxCode,
         username: form.username,
-        signType: form.signType,
+        signType: 2,
         invSeries: form.invSeries,
         invTemplateNo: form.invTemplateNo,
         sendEmail: form.sendEmail,
@@ -341,19 +341,10 @@ export default function EInvoiceSettingsPage() {
             </div>
             <div>
               <Label>Kiểu ký số</Label>
-              <Select
-                className="mt-1"
-                value={form.signType}
-                onChange={(e) => patch('signType', Number(e.target.value) === 5 ? 5 : 2)}
-              >
-                <option value={2}>2 — HSM / eSign (hóa đơn thường)</option>
-                <option value={5}>5 — Hóa đơn máy tính tiền (ký hiệu có chữ M ở vị trí 5, vd 1C26MKY)</option>
-              </Select>
-              {form.invSeries.trim().toUpperCase().charAt(4) === 'M' && form.signType !== 5 && (
-                <p className="mt-1 text-xs text-amber-700">
-                  Ký hiệu {form.invSeries} là hóa đơn máy tính tiền → nên chọn kiểu ký 5.
-                </p>
-              )}
+              <p className="mt-1 text-sm text-slate-700">Mọi hóa đơn đều ký HSM/eSign để hiện chữ ký số người bán.</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Áp dụng cho cả hóa đơn người tiêu dùng và hóa đơn công ty. Cần chứng thư số từ xa đã kết nối trên MISA.
+              </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
