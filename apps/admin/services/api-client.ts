@@ -2914,16 +2914,31 @@ export const einvoiceAdminApi = {
       method: 'POST',
     });
   },
-  summary() {
-    return apiRequest<import('@/types/einvoice').EInvoiceSummary>('/admin/einvoice/summary');
+  summary(params?: { dateFrom?: string; dateTo?: string }) {
+    const q = new URLSearchParams();
+    if (params?.dateFrom) q.set('dateFrom', params.dateFrom);
+    if (params?.dateTo) q.set('dateTo', params.dateTo);
+    const suffix = q.size > 0 ? `?${q}` : '';
+    return apiRequest<import('@/types/einvoice').EInvoiceSummary>(`/admin/einvoice/summary${suffix}`);
   },
   gaps() {
     return apiRequest<import('@/types/einvoice').EInvoiceGapList>('/admin/einvoice/gaps');
   },
-  list(params: { status?: string; q?: string; page?: number; pageSize?: number }) {
+  list(params: {
+    status?: string;
+    q?: string;
+    taxStatus?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    pageSize?: number;
+  }) {
     const q = new URLSearchParams();
     if (params.status) q.set('status', params.status);
     if (params.q) q.set('q', params.q);
+    if (params.taxStatus !== undefined && params.taxStatus !== '') q.set('taxStatus', params.taxStatus);
+    if (params.dateFrom) q.set('dateFrom', params.dateFrom);
+    if (params.dateTo) q.set('dateTo', params.dateTo);
     q.set('page', String(params.page ?? 1));
     q.set('pageSize', String(params.pageSize ?? 20));
     return apiRequest<{

@@ -11,6 +11,11 @@ import {
 import { PrismaService } from '../../../database/prisma.service';
 import { EXCLUDE_ADMIN_TEST_ORDERS } from '../../order/entities/commercial-order.where';
 import { ACTIVE_ORDER_WHERE } from '../../order/entities/order.constants';
+import {
+  EINVOICE_QUEUE_STATUSES,
+  einvoiceListWhere,
+  orderCreatedInRange,
+} from '../entities/einvoice-list-filter';
 
 const DELIVERY_EVENT_TYPES = [
   'CARD_DELIVERED',
@@ -125,6 +130,8 @@ export function gapOrderWhere(since: Date): Prisma.OrderWhereInput {
 export interface EInvoiceListQuery {
   status?: EInvoiceDocumentStatus;
   q?: string;
+  taxStatus?: number;
+  range?: { from: Date; toExclusive: Date };
   page: number;
   pageSize: number;
 }
@@ -392,19 +399,7 @@ export class EInvoiceRepository {
   }
 
   async list(query: EInvoiceListQuery) {
-    const q = query.q?.trim();
-    const where: Prisma.EInvoiceDocumentWhereInput = {
-      ...(query.status ? { status: query.status } : {}),
-      ...(q
-        ? {
-            OR: [
-              { order: { orderCode: { contains: q, mode: 'insensitive' } } },
-              { invNo: { contains: q } },
-              { transactionId: { contains: q } },
-            ],
-          }
-        : {}),
-    };
+    const where = einvoiceListWhere(query);
     const [items, total] = await this.prisma.$transaction([
       this.prisma.eInvoiceDocument.findMany({
         where,
@@ -418,7 +413,25 @@ export class EInvoiceRepository {
     return { items, total };
   }
 
-  countByStatus() {
-    return this.prisma.eInvoiceDocument.groupBy({ by: ['status'], _count: { _all: true } });
+  async countByStatus(range?: { from: Date; toExclusive: Date }) {
+    if (!range) {
+      return this.prisma.eInvoiceDocument.groupBy({ by: ['status'], _count: { _all: true } });
+    }
+    const [dated, queued] = await Promise.all([
+      this.prisma.eInvoiceDocument.groupBy({
+        by: ['status'],
+        where: {
+          status: { notIn: EINVOICE_QUEUE_STATUSES },
+          ...orderCreatedInRange(range),
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.eInvoiceDocument.groupBy({
+        by: ['status'],
+        where: { status: { in: EINVOICE_QUEUE_STATUSES } },
+        _count: { _all: true },
+      }),
+    ]);
+    return [...dated, ...queued];
   }
 }
