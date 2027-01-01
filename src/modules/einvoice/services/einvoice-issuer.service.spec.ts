@@ -106,6 +106,7 @@ function setup(stored: Record<string, unknown> = {}) {
   };
   const client = {
     publish: jest.fn(),
+    getCertificates: jest.fn().mockResolvedValue([{ CertificateSN: 'CERT1' }]),
     status: jest.fn().mockResolvedValue([]),
     webList: jest.fn().mockResolvedValue([]),
     resolveDraftTemplateId: jest.fn().mockResolvedValue('TPL-1'),
@@ -815,6 +816,33 @@ describe('EInvoiceIssuerService', () => {
     repository.findOrderForInvoice.mockResolvedValue(orderRow({ sellAmount: new Prisma.Decimal(120000) }));
     await issuer.correct('doc-1', { reallocate: true }, 'admin');
     expect(Number(repository.updateIfStatus.mock.calls[0][2].totalAmount)).toBe(120000);
+  });
+
+  it('signs every invoice with the remote certificate', async () => {
+    const { issuer, client } = setup({ signType: 5 });
+    client.publish.mockResolvedValue({
+      success: true,
+      errorCode: null,
+      description: null,
+      items: [{ refId: ORDER_ID, transactionId: 'TX1', invNo: '0000002', invSeries: null, invDate: '2026-12-08', errorCode: null, description: null }],
+      raw: {},
+    });
+    const result = await issuer.runTick();
+    expect(result.issued).toBe(1);
+    expect(client.getCertificates).toHaveBeenCalled();
+    expect(client.publish.mock.calls[0][2]).toBe(2);
+  });
+
+  it('does not publish an invoice without a remote signing certificate', async () => {
+    const { issuer, repository, client } = setup({ signType: 5 });
+    client.getCertificates.mockResolvedValue([]);
+    const result = await issuer.runTick();
+    expect(result.review).toBe(1);
+    expect(client.publish).not.toHaveBeenCalled();
+    expect(lastUpdate(repository)).toMatchObject({
+      status: EInvoiceDocumentStatus.NEEDS_REVIEW,
+      lastErrorCode: 'MISSING_CERTIFICATE',
+    });
   });
 
   it('isolates a rejected invoice inside a batch', async () => {

@@ -435,11 +435,54 @@ export class EInvoiceIssuerService {
     ready: Array<{ doc: EInvoiceDocument; invoice: MisaInvoiceData }>,
     counts: DocCounts,
   ): Promise<DocCounts> {
+    const certError = await this.signingCertificateError(settings);
+    if (certError) {
+      for (const item of ready) {
+        if (certError.retry) {
+          await this.scheduleRetry(item.doc, certError.code, certError.message);
+          counts.retried++;
+        } else {
+          await this.markReview(item.doc, certError.code, certError.message);
+          counts.review++;
+        }
+      }
+      return counts;
+    }
+    return this.sendSignedBatch(settings, ready, 2, counts);
+  }
+
+  /** Invoices are not published unsigned when the remote certificate cannot be confirmed. */
+  private async signingCertificateError(
+    settings: ResolvedEInvoiceSettings,
+  ): Promise<{ code: string; message: string; retry: boolean } | null> {
+    try {
+      const certificates = await this.client.getCertificates(settings);
+      if (certificates.length === 0) {
+        return {
+          code: 'MISSING_CERTIFICATE',
+          message: 'Chưa có chứng thư số HSM/eSign — chưa phát hành được vì hóa đơn cần hiện chữ ký số',
+          retry: false,
+        };
+      }
+      return null;
+    } catch (error) {
+      const code = error instanceof MisaApiError ? error.code : 'NETWORK_ERROR';
+      return { code, message: errorMessage(error), retry: true };
+    }
+  }
+
+  private async sendSignedBatch(
+    settings: ResolvedEInvoiceSettings,
+    ready: Array<{ doc: EInvoiceDocument; invoice: MisaInvoiceData }>,
+    signType: 2 | 5,
+    counts: DocCounts,
+  ): Promise<DocCounts> {
     let response;
     try {
       response = await this.client.publish(
         settings,
         ready.map((r) => r.invoice),
+        signType,
       );
     } catch (error) {
       const code = error instanceof MisaApiError ? error.code : 'NETWORK_ERROR';
@@ -1504,18 +1547,17 @@ export class EInvoiceIssuerService {
         report.draftError = errorMessage(error);
       }
     }
-    if (settings.signType === 2) {
-      try {
-        const certificates = await this.client.getCertificates(settings);
-        report.certificateCount = certificates.length;
-        if (certificates.length === 0) {
-          report.ok = false;
-          report.certificatesError = 'Chưa có chứng thư số HSM/eSign — chưa phát hành được với SignType 2';
-        }
-      } catch (error) {
+    try {
+      const certificates = await this.client.getCertificates(settings);
+      report.certificateCount = certificates.length;
+      if (certificates.length === 0) {
         report.ok = false;
-        report.certificatesError = errorMessage(error);
+        report.certificatesError =
+          'Chưa có chứng thư số HSM/eSign — chưa phát hành được vì hóa đơn cần hiện chữ ký số';
       }
+    } catch (error) {
+      report.ok = false;
+      report.certificatesError = errorMessage(error);
     }
     return report;
   }
