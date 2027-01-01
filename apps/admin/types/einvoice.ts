@@ -122,6 +122,13 @@ export interface EInvoiceSummary {
   startFrom: string | null;
   pause: { paused: boolean; until: string | null; reason: string | null };
   counts: Partial<Record<EInvoiceStatus, number>>;
+  totals: {
+    issuedCount: number;
+    taxAcceptedCount: number;
+    amountWithoutVat: string;
+    vatAmount: string;
+    amount: string;
+  };
 }
 
 export type EInvoicePreview =

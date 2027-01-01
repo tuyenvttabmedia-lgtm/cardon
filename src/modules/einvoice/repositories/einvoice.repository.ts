@@ -13,8 +13,10 @@ import { EXCLUDE_ADMIN_TEST_ORDERS } from '../../order/entities/commercial-order
 import { ACTIVE_ORDER_WHERE } from '../../order/entities/order.constants';
 import {
   EINVOICE_QUEUE_STATUSES,
+  einvoiceIssuedWhere,
   einvoiceListWhere,
   orderCreatedInRange,
+  taxStatusWhere,
 } from '../entities/einvoice-list-filter';
 
 const DELIVERY_EVENT_TYPES = [
@@ -433,5 +435,31 @@ export class EInvoiceRepository {
       }),
     ]);
     return [...dated, ...queued];
+  }
+
+  /** Issued invoice money for the finance page. Drafts, queue, and skipped rows stay out. */
+  async issuedTotals(range?: { from: Date; toExclusive: Date }) {
+    const where = einvoiceIssuedWhere(range);
+    const [agg, taxAccepted] = await Promise.all([
+      this.prisma.eInvoiceDocument.aggregate({
+        where,
+        _count: { _all: true },
+        _sum: {
+          totalAmountWithoutVat: true,
+          totalVatAmount: true,
+          totalAmount: true,
+        },
+      }),
+      this.prisma.eInvoiceDocument.count({
+        where: { AND: [where, taxStatusWhere(2)] },
+      }),
+    ]);
+    return {
+      issuedCount: agg._count._all,
+      taxAcceptedCount: taxAccepted,
+      amountWithoutVat: (agg._sum.totalAmountWithoutVat ?? new Prisma.Decimal(0)).toFixed(2),
+      vatAmount: (agg._sum.totalVatAmount ?? new Prisma.Decimal(0)).toFixed(2),
+      amount: (agg._sum.totalAmount ?? new Prisma.Decimal(0)).toFixed(2),
+    };
   }
 }

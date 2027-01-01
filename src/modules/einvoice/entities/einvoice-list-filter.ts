@@ -20,6 +20,14 @@ export function orderCreatedInRange(range: EInvoiceDateRange): Prisma.EInvoiceDo
   return { order: { createdAt: { gte: range.from, lt: range.toExclusive } } };
 }
 
+/** Issued invoices counted in the selected order-date range. Queue rows are excluded. */
+export function einvoiceIssuedWhere(range?: EInvoiceDateRange): Prisma.EInvoiceDocumentWhereInput {
+  return {
+    status: EInvoiceDocumentStatus.ISSUED,
+    ...(range ? orderCreatedInRange(range) : {}),
+  };
+}
+
 export function taxStatusWhere(taxStatus: number): Prisma.EInvoiceDocumentWhereInput {
   const values = [taxStatus, String(taxStatus)];
   return {
